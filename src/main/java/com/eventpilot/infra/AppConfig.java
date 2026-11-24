@@ -17,12 +17,23 @@ public final class AppConfig {
 
     private final Map<String, String> values = new HashMap<>();
 
+    /** Values given as launch options (e.g. {@code --llm mock}); they win over .env and the environment. */
+    private static final Map<String, String> LAUNCH_OVERRIDES = new HashMap<>();
+
     private AppConfig() {
     }
 
-    /** Loads configuration from {@code .env} in the working directory plus the environment. */
+    /** Loads configuration from {@code .env} in the working directory plus the environment and launch options. */
     public static AppConfig load() {
-        return load(Path.of(".env"), System.getenv());
+        AppConfig config = load(Path.of(".env"), System.getenv());
+        config.values.putAll(LAUNCH_OVERRIDES);
+        return config;
+    }
+
+    /** Sets the values given as launch options for this run. */
+    public static void setLaunchOverrides(Map<String, String> overrides) {
+        LAUNCH_OVERRIDES.clear();
+        LAUNCH_OVERRIDES.putAll(overrides);
     }
 
     public static AppConfig load(Path envFile, Map<String, String> environment) {

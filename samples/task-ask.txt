@@ -1,0 +1,4 @@
+# Attendee question for the FAQ agent (F11). Run with:
+#   java -jar target/eventpilot.jar --llm claude --input samples/task-ask.txt
+mode: ask
+Is there parking at the venue?

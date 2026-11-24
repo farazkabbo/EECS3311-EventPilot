@@ -1,0 +1,5 @@
+# Change the plan of the selected event (F12). Run with:
+#   java -jar target/eventpilot.jar --llm claude --input samples/task-change.txt
+# The agent shows the proposed change and asks before applying it (add -y to approve automatically).
+mode: change
+Rename the closing networking to Farewell reception.

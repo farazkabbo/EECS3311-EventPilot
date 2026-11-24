@@ -1,0 +1,7 @@
+# EventPilot task file. Run with:
+#   java -jar target/eventpilot.jar --llm claude --input samples/task.txt
+# Lines starting with # are ignored. The optional "mode:" line says what to do:
+#   create = plan a new event (F01), change = change the selected event's plan (F12), ask = FAQ question (F11)
+mode: create
+Plan a robotics workshop for 80 people on December 12 from 9am to 5pm in Toronto.
+The budget is $9000. We need a wheelchair accessible venue.

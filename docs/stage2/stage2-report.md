@@ -54,7 +54,7 @@ The model is chosen in `.env` (git-ignored) and created by `LLMProviderFactory` 
 
 ### 1.3 Current working functionality
 
-All 12 Stage 1 features (F01–F12) and the three supporting use cases (UC13 review & approve, UC14 undo/redo, UC15 lifecycle) are implemented and work in both the GUI and the CLI. 101 JUnit tests pass (`mvnw test`). Every AI feature has been run end-to-end through the real agent loop, tools, parsers, guardrails, facade, persistence and both front-ends using the offline planner, and again with live Claude (`claude-sonnet-5-5`, light model `claude-haiku-5-5`) on 2026-11-14.
+All 12 Stage 1 features (F01–F12) and the three supporting use cases (UC13 review & approve, UC14 undo/redo, UC15 lifecycle) are implemented and work in both the GUI and the CLI. 106 JUnit tests pass (`mvnw test`). The jar also runs as a standalone CLI agent on a task file: `java -jar target/eventpilot.jar --llm claude --input samples/task.txt` (C17). Every AI feature has been run end-to-end through the real agent loop, tools, parsers, guardrails, facade, persistence and both front-ends using the offline planner, and again with live Claude (`claude-sonnet-5-5`, light model `claude-haiku-5-5`) on 2026-11-14.
 
 ### 1.4 Limitations and incomplete functionality (honest status)
 
@@ -82,168 +82,228 @@ Every AI workflow follows the same template: `PlanningWorkflow.execute()` → `g
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F01 / UC01 / SD01 |
+| Original requirement (Stage 1) | The organizer describes the event in plain language. The agent extracts the name, type, date/time, expected attendance, budget and city, and asks follow-up questions if something required is missing. Once complete, the event is created in the *Draft* state. |
+| Changes from Stage 1 and why | No change to the requirement. The model's own follow-up questions are shown when it gives them (otherwise the guardrail's list of missing fields), so a question is never asked twice (§6.3). Stated habits ("I like 10-minute breaks") are saved as preferences. The CLI can also take the description from a file: `--input task.txt` (C17). |
 | Status | **Implemented** |
 | Classes / files | `gui/ChatPanel` (input in *Create event* mode), `gui/AgentChatController` (async call, follow-up handling), `cli/EventCliCommand.Create/Answer`, `application/EventPlannerFacade` (`createEventFromDescription`, `answerClarification`, pending description in SQLite), `agent/workflow/EventExtractionWorkflow` (prompt, JSON parser, preference capture), `agent/memory/MemoryManager` (preferences, default city), `agent/GuardrailValidator.validateDraft` (missing fields, contradictions → questions), `domain/EventDraft` (`missingFields`, `contradictions`, `toEvent`), `infra/SqliteEventRepository` |
 | Key methods | `submitMessage()`, `createEventFromDescription()`, `answerClarification()`, `PlanningWorkflow.execute()`, `validateDraft()`, `EventDraft.toEvent()`, `EventRepository.save()` |
 | Design patterns | Facade, Template Method, Strategy, Observer (dashboard refresh) |
 | Type | **AI + deterministic validation** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **0:35** · online link: **[TO FILL]** |
 
 *Collaboration:* the chat text goes to the facade, which stores it as the pending description and runs `EventExtractionWorkflow`. The LLM returns JSON; unknown values stay `null` (never guessed). `validateDraft` turns gaps and contradictions into questions, which go back to the chat; the answer is appended to the pending description and extraction runs again. A complete draft becomes an `Event` in DRAFT state, is saved, and `EVENT_CREATED` refreshes the views. Stated habits ("I like 10-minute breaks") are saved as preferences. Non-event requests are declined. Manual alternative: *New event…* dialog / `event new`.
+
+![F01 screenshot](screenshots/features/F01_create_event.png)
+*F01 in the GUI: the agent asks for the missing details, then creates the event from the answers.*
 
 ### F02 — Attendee & RSVP Management
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F02 / UC02 / SD06 |
+| Original requirement (Stage 1) | Add, edit and remove attendees; import a CSV with row-by-row validation and duplicate detection; record role, dietary restrictions and accessibility needs; track RSVP status. |
+| Changes from Stage 1 and why | No change to the requirement. Attendees can also be removed from the GUI table ("Remove selected"), and the CSV import report gives line numbers for every rejected row. |
 | Status | **Implemented** |
 | Classes / files | `gui/AttendeeView` (table, RSVP combo per row, pie chart, add form), `gui/AttendeeController` (`onImportCsv`, `onUpdateRsvp`), `cli/AttendeeCliCommand`, `EventPlannerFacade` (`addAttendee`, `importAttendees`, `updateRsvp`, `removeAttendee`), `infra/AttendeeCsvImporter` (row-by-row validation, duplicates, line numbers), `domain/Attendee` (`updateRsvp`, e-mail and diet normalisation), `application/event/EventBus`, `agent/rag/KnowledgeBaseIndexer` |
 | Key methods | `onImportCsv()`, `importAttendees()`, `AttendeeCsvImporter.parse()`, `updateRsvp()`, `Attendee.updateRsvp()`, `EventBus.publish()` |
 | Design patterns | Facade, Observer, State (`ensureEditable`) |
 | Type | **Deterministic** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **1:35** · online link: **[TO FILL]** |
 
 *Collaboration:* the facade checks the event is editable (state object), the importer returns an `ImportReport` (imported / rejected with line numbers / duplicates), valid attendees are added, the event is saved and `ATTENDEES_CHANGED` refreshes views and the FAQ index. `samples/attendees.csv` contains a missing e-mail, an unknown role and a duplicate to demonstrate the error flows.
+
+![F02 screenshot](screenshots/features/F02_attendees.png)
+*F02: attendee table with editable RSVP, dietary needs and the RSVP chart.*
 
 ### F03 — Venue Recommendation
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F03 / UC03 / SD02 |
+| Original requirement (Stage 1) | The agent searches the venue dataset with the `venue_search` tool (capacity, city, accessibility, price), checks the venue budget with `budget_calculator`, and returns the top 3 venues with a score, a reason and trade-offs. The organizer picks one. |
+| Changes from Stage 1 and why | No change to the requirement. Tools work on a private deep copy of the event (C8), which also lets the guardrails reject a venue that `venue_search` never returned. |
 | Status | **Implemented** |
 | Classes / files | `gui/VenueView`, `gui/EventController.onRecommendVenues`, `cli/PlanningCliCommands.Venue`, `EventPlannerFacade.recommendVenues`, `agent/workflow/VenueRecommendationWorkflow`, `agent/AgentOrchestrator`, `agent/tools/ToolRegistry` + `SchemaValidator`, `agent/tools/VenueSearchTool`, `agent/tools/BudgetCalculatorTool`, `infra/JsonVenueCatalogAdapter` + `VenueDatasetReader`, `application/command/SetVenueCommand`, `agent/GuardrailValidator` |
 | Key methods | `recommendVenues()`, `Event.ensureEditable()`, `AgentOrchestrator.run()`, `LLMClient.complete()`, `ToolRegistry.execute()`, `VenueCatalog.search()`, `validateProposal()`, `PlanProposal.select()`, `applyProposal()` |
 | Design patterns | Template Method, Strategy, Adapter, Command, State, Facade |
 | Type | **Hybrid** (search deterministic, ranking AI, checks deterministic) |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **2:50** · online link: **[TO FILL]** |
 
 *Collaboration:* the agent calls `venue_search` (city, capacity, accessibility, features) and `budget_calculator` (remaining venue budget), then ranks up to 3 venues. The parser maps ids to catalog venues (unknown ids → repair); `validate()` blocks venues not returned by the tool, venues too small, outside the city or over budget. The proposal is a set of **alternatives**; the organizer picks one and `SetVenueCommand` sets the venue and its rooms (undoable).
+
+![F03 screenshot](screenshots/features/F03_venue.png)
+*F03: review dialog with the top 3 venues, each with a score, reasons and trade-offs.*
 
 ### F04 — Agenda Generation
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F04 / UC04 / SD03 |
+| Original requirement (Stage 1) | Creates a full agenda (sessions, keynote, breaks, meals) inside the event hours, using the organizer's preferences (number of tracks, session length, lunch time). |
+| Changes from Stage 1 and why | No change to the requirement. Added an *extend* option (keep the current agenda and add to it) and a saved break-length preference. In *replace* mode the tools see an empty agenda through the new `toolEvent()` hook (C7). |
 | Status | **Implemented** |
 | Classes / files | `gui/AgendaView` (preferences dialog, timeline table), `gui/AgendaController.onGenerateAgenda`, `cli/PlanningCliCommands.Agenda.Generate`, `EventPlannerFacade.generateAgenda`, `agent/workflow/AgendaGenerationWorkflow` + `AgendaPreferences`, `agent/workflow/ProposalParser`, `agent/CommandMapper`, `agent/tools/ConflictCheckTool`, `agent/GuardrailValidator`, `gui/ProposalReviewDialog`, `application/command/AddAgendaItemCommand`, `RemoveAgendaItemCommand`, `MacroCommand`, `CommandHistory`, `domain/Agenda` |
 | Key methods | `onGenerateAgenda()`, `generateAgenda()`, `CommandMapper.toCommand()`, `validateProposal()`, `review()`, `applyProposal()`, `CommandHistory.execute()`, `Agenda.add()`, `publish()` |
 | Design patterns | Template Method, Command, Observer, Facade |
 | Type | **Hybrid** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **3:31** · online link: **[TO FILL]** |
 
 *Collaboration:* preferences (tracks, session/break length — default from preference memory — lunch time, topics, replace/extend) go into the prompt. The agent tests its draft with `conflict_check`; each item becomes an `AddAgendaItemCommand`. In *replace* mode the parser prepends `RemoveAgendaItemCommand`s for the old items (and `toolEvent()` shows the tools an empty agenda). Guardrails apply everything to a deep copy and flag new conflicts (HIGH blocks approval). The approved proposal is one `MacroCommand`.
+
+![F04 screenshot](screenshots/features/F04_agenda.png)
+*F04: the generated agenda in the review dialog; every item has a reason, and nothing changes until *Apply*.*
 
 ### F05 — Speaker Scheduling
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F05 / UC05 / SD04 |
+| Original requirement (Stage 1) | Assigns speakers to sessions and times so that each speaker is only scheduled when available and never double-booked. |
+| Changes from Stage 1 and why | No change to the requirement. Stage 1 had no way to enter speakers from the CLI, so a `speaker` command group was added (C10). Availability is entered as time windows, e.g. `09:00-12:00, 14:00-16:00`. |
 | Status | **Implemented** |
 | Classes / files | `gui/AgendaView` (Speakers panel, *Auto-schedule speakers*), `gui/AgendaController.onScheduleSpeakers/onAddSpeaker`, `cli/SpeakerCliCommand`, `cli/PlanningCliCommands.Agenda.Schedule`, `EventPlannerFacade.scheduleSpeakers/addSpeaker`, `agent/workflow/SpeakerSchedulingWorkflow`, `agent/tools/SpeakerAvailabilityTool`, `ConflictCheckTool`, `domain/service/ConflictDetector`, `application/command/AssignSpeakerCommand`, `MoveSessionCommand`, `domain/Speaker`, `AgendaItem` |
 | Key methods | `onScheduleSpeakers()`, `scheduleSpeakers()`, `ToolRegistry.execute()`, `Speaker.isAvailable()`, `ConflictDetector.detect()`, `AgendaItem.assignSpeaker()`, `AgendaItem.reschedule()` |
 | Design patterns | Template Method, Command, Facade |
 | Type | **Hybrid** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **4:17** · online link: **[TO FILL]** |
 
 *Collaboration:* the workflow constructor refuses (before any AI call) when there are no speakers or sessions. The agent reads availability with `speaker_availability`, proposes `assign_speaker`/`move` operations and tests them with `conflict_check`. Guardrails block assignments outside availability or double-bookings.
+
+![F05 screenshot](screenshots/features/F05_speakers.png)
+*F05: the agent's speaker schedule, with each assignment checked against availability.*
 
 ### F06 — Conflict Detection & Resolution
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F06 / UC06 / SD04 |
+| Original requirement (Stage 1) | `ConflictDetector` (plain code) finds room overlaps, speaker double-bookings, speakers outside their availability, rooms that are too small, and items outside event hours. On request, the agent proposes a fix, which is tested on a copy of the event so it cannot create new conflicts. |
+| Changes from Stage 1 and why | No change to the requirement. Conflicting agenda rows are highlighted in red in the GUI. Room capacities can be changed (`event rooms`) to create or remove conflicts. |
 | Status | **Implemented** |
 | Classes / files | `gui/AgendaView` (conflicts list, conflicting rows in red), `gui/AgendaController.onDetectConflicts/onResolveConflicts`, `cli/PlanningCliCommands.Agenda.Conflicts/Resolve`, `EventPlannerFacade.detectConflicts/resolveConflicts`, `domain/service/ConflictDetector`, `domain/Conflict`, `agent/workflow/ConflictResolutionWorkflow` (overrides `validate()`), `domain/Event.deepCopy`, `application/event/AlertService` |
 | Key methods | `detectConflicts()`, `ConflictDetector.detect()`, `resolveConflicts()`, `ConflictResolutionWorkflow.validate()`, `Event.deepCopy()` |
 | Design patterns | Template Method (hook override), Command, Observer |
 | Type | **Hybrid** (detection deterministic, fix AI, fix checked deterministically) |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **5:22** · online link: **[TO FILL]** |
 
 *Collaboration:* `ConflictDetector` finds room overlaps, speaker double-bookings, unavailable speakers, small rooms and items outside event hours (no AI). `AlertService` re-runs detection after every change and shows CRITICAL alerts. On *Ask agent to fix*, the workflow (which refuses when there are no conflicts) asks for minimal moves; its overridden `validate()` applies the fix to `deepCopy()` and blocks any remaining serious conflict; one corrective retry follows.
+
+![F06 screenshot](screenshots/features/F06_conflicts.png)
+*F06: rooms too small for 80 people; the conflicting items are highlighted in red.*
 
 ### F07 — Budget Planning & Expense Tracking
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F07 / UC07 / SD05 |
+| Original requirement (Stage 1) | The agent proposes how to split the total budget across categories (venue, catering, AV, decor, marketing, contingency) and explains why. `BudgetTracker` does all the math. The organizer then records real expenses, sees planned vs. spent, and gets alerts. |
+| Changes from Stage 1 and why | No change to the requirement. Over-plan categories are flagged in the table and raise a Dashboard alert. |
 | Status | **Implemented** |
 | Classes / files | `gui/BudgetView` (table, bar chart, expense form, alerts), `gui/BudgetController`, `cli/ResourceCliCommands.BudgetCmd`, `EventPlannerFacade.setBudgetLimit/generateBudget/recordExpense/budgetStatus`, `agent/workflow/BudgetPlanningWorkflow`, `agent/tools/BudgetCalculatorTool`, `domain/service/BudgetTracker`, `application/command/SetBudgetLineCommand`, `domain/Budget`, `application/event/AlertService`, `gui/DashboardView` |
 | Key methods | `onGenerateBudget()`, `generateBudget()`, `BudgetTracker.allocate()`, `onRecordExpense()`, `recordExpense()`, `BudgetTracker.computeStatus()`, `AlertService.onEventChanged()` |
 | Design patterns | Template Method, Command, Observer |
 | Type | **Hybrid** (AI chooses percentages; all arithmetic deterministic) |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **6:30** · online link: **[TO FILL]** |
 
 *Collaboration:* the LLM returns only percentages and reasons; the parser calls `BudgetTracker.allocate()` for the amounts (rounding remainder to the last line). Over 100 % → repair; total over limit → HIGH. Expenses are validated and recorded deterministically; `AlertService` raises alerts when a category is over plan or ≥ 90 % of the limit is spent.
+
+![F07 screenshot](screenshots/features/F07_budget.png)
+*F07: planned vs. spent per category; the venue category is over plan and raises an alert.*
 
 ### F08 — Dietary-Aware Catering Plan
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F08 / UC08 / SD06 |
+| Original requirement (Stage 1) | Code computes the confirmed headcount and dietary counts from RSVPs. The agent then designs meals that line up with agenda breaks, menus that cover every dietary need, portions (from the `catering_calculator` tool) and an estimated cost. |
+| Changes from Stage 1 and why | Stage 1 placed catering in a sub-panel of the Attendees tab; it is now its own *Catering* page (C9), because the meal cards need more room. |
 | Status | **Implemented** (now its own *Catering* tab — see §4) |
 | Classes / files | `gui/CateringView`, `gui/AttendeeController.onPlanCatering`, `cli/ResourceCliCommands.Catering`, `EventPlannerFacade.cateringSummary/planCatering`, `agent/workflow/CateringPlanningWorkflow`, `domain/service/CateringCalculator`, `agent/tools/CateringCalculatorTool`, `AttendeeQueryTool`, `agent/GuardrailValidator`, `application/command/SetCateringPlanCommand`, `domain/CateringPlan` |
 | Key methods | `onPlanCatering()`, `planCatering()`, `computeHeadcount()`, `summarizeDiets()`, `computePortions()`, `validateProposal()` |
 | Design patterns | Template Method, Command |
 | Type | **Hybrid** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **7:46** · online link: **[TO FILL]** |
 
 *Collaboration:* headcount (confirmed RSVPs, or expected attendance with a warning) and dietary counts are computed in code and given to the agent as facts together with the meal/break slots of the agenda. The agent designs menus tagged with the diets they satisfy; the parser computes portions (+5 %) and cost; guardrails block any meal that lacks an option for a recorded diet and warn when cost exceeds the catering line.
+
+![F08 screenshot](screenshots/features/F08_catering.png)
+*F08: catering plan with meals at the agenda breaks; every dietary need is covered.*
 
 ### F09 — Task Plan & Tracking
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F09 / UC09 / SD07 |
+| Original requirement (Stage 1) | The agent breaks the event into tasks with owners, deadlines and dependencies, planning backwards from the event date. `TaskScheduler` checks for circular dependencies and orders the tasks. Co-organizers update task status on a board, and overdue tasks raise alerts. |
+| Changes from Stage 1 and why | Stage 1 said the overdue check runs "at start-up and every morning". It runs at start-up, after every change, on `alerts`, and hourly while the GUI is open (C11, L7), which is simpler than a wall-clock scheduler and still catches the change of day. |
 | Status | **Implemented** |
 | Classes / files | `gui/TaskBoardView` (To do / In progress / Done with drag-and-drop, overdue in red), `gui/TaskController`, `cli/ResourceCliCommands.Task`, `EventPlannerFacade.generateTasks/updateTaskStatus/addTask/orderedTasks`, `agent/workflow/TaskDecompositionWorkflow`, `domain/service/TaskScheduler`, `application/command/AddTaskCommand`, `domain/EventTask`, `application/event/AlertService` |
 | Key methods | `onGenerateTasks()`, `generateTasks()`, `detectCycles()`, `orderByDependencies()`, `onUpdateTaskStatus()`, `updateTaskStatus()`, `checkOverdueTasks()`, `findOverdue()` |
 | Design patterns | Template Method, Command, Observer |
 | Type | **Hybrid** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **8:41** · online link: **[TO FILL]** |
 
 *Collaboration:* the agent plans tasks backwards from the event date (given today's date, the team and what is already done). The parser orders them with `TaskScheduler` (cycles → repair); guardrails block deadlines after the event and unknown dependencies. Marking a task DONE is refused while a dependency is open ("blocked by …"). Overdue tasks become alerts.
+
+![F09 screenshot](screenshots/features/F09_tasks.png)
+*F09: task board; completing a task whose dependency is still open is refused.*
 
 ### F10 — Invitation Drafting & Sending
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F10 / UC10, UC15 / SD08 |
+| Original requirement (Stage 1) | Drafts invitations in a chosen tone (formal / friendly / playful), personalised per attendee group (speakers, VIPs, guests). Each draft is checked to contain the real date, time and venue, can be edited, and is then sent to the e-mail outbox. Allowed only when the event is in *Planning* or *Confirmed*. |
+| Changes from Stage 1 and why | Stage 1 placed invitations in a sub-panel of the Attendees tab; it is now its own *Invitations* page (C9). Sending writes `.eml` files to `data/outbox` instead of using SMTP (L3); `.invalid` addresses fail on purpose to show the failure path. |
 | Status | **Implemented** (now its own *Invitations* tab) |
 | Classes / files | `gui/InvitationView`, `gui/AttendeeController.onDraftInvitations/onEditInvitation/onSendInvitations`, `gui/EventController.onAction`, `cli/CommunicationCliCommands.Invite`, `cli/EventCliCommand.Status`, `EventPlannerFacade.transitionEvent/draftInvitations/editInvitation/sendInvitations`, `domain/Event`, `domain/state/*State`, `agent/workflow/InvitationDraftingWorkflow`, `domain/Invitation`, `application/MessageGateway`, `infra/OutboxFileGateway` |
 | Key methods | `transitionEvent()`, `Event.transition()`, `EventState.onAction()`, `Event.setState()`, `draftInvitations()`, `Event.ensureCanInvite()`, `sendInvitations()`, `MessageGateway.send()` |
 | Design patterns | **State**, Template Method, Facade |
 | Type | **AI writing + deterministic fact checks and delivery** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **9:52** · online link: **[TO FILL]** |
 
 *Collaboration:* `ensureCanInvite()` is answered by the current state object (Draft/Completed/Cancelled refuse). The light model writes one template per attendee group in the chosen tone; code personalises `{name}`, skips declined attendees and checks each template contains the real date, start time and venue (missing facts → regenerated once; still missing → refused). Drafts are editable; sending continues past individual failures and returns a delivery report.
+
+![F10 screenshot](screenshots/features/F10_invitations.png)
+*F10: delivery report after sending; one address fails on purpose and the rest are sent.*
 
 ### F11 — Attendee FAQ Agent (RAG)
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F11 / UC11 / SD09 |
+| Original requirement (Stage 1) | Attendees ask questions in plain language. The system retrieves the most relevant pieces of the event's information (agenda, venue, catering, organizer notes), and the agent answers **only** from them, naming its sources. If nothing relevant is found, the question goes to the organizer instead of being guessed. |
+| Changes from Stage 1 and why | Stage 1 did not fix the retrieval method: it is BM25-style keyword ranking with planning synonyms, with no embedding API (C14). When nothing relevant is found, the question is escalated without an LLM call through the new `shortCircuit()` hook (C7). |
 | Status | **Implemented** |
 | Classes / files | `gui/ChatPanel` (*Ask FAQ* mode), `gui/AgentChatController.onAskFaq`, `cli/CommunicationCliCommands.Ask`, `EventPlannerFacade.askFaq` (escalations persisted), `agent/workflow/FaqAnswerWorkflow` + `FaqAnswer`, `agent/rag/KnowledgeBase`, `agent/rag/KnowledgeBaseIndexer`, `application/event/AlertService` |
 | Key methods | `onAskFaq()`, `askFaq()`, `FaqAnswerWorkflow.gatherContext()`, `shortCircuit()`, `KnowledgeBase.search()`, `KnowledgeBase.index()`, parser citation check |
 | Design patterns | Template Method (hooks `gatherContext`, `shortCircuit`), Observer, Strategy |
 | Type | **AI with deterministic retrieval** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **11:03** · online link: **[TO FILL]** |
 
 *Collaboration:* `KnowledgeBaseIndexer` re-indexes the event after each change (overview, venue, agenda items, speakers, meals, organizer notes). The workflow retrieves the top 5 chunks (BM25-style keyword ranking with planning synonyms). Nothing relevant → escalated **without calling the LLM**, with a Dashboard alert. Prompt-injection phrases are declined. The light model answers only from the sources; citing a source that was not retrieved triggers repair and finally a safe escalated reply.
+
+![F11 screenshot](screenshots/features/F11_faq.png)
+*F11: an answer with its sources, and an unknown question escalated to a Dashboard alert.*
 
 ### F12 — Plain-Language Plan Changes with Undo/Redo
 
 | Field | Entry |
 |---|---|
 | Stage 1 reference | F12 / UC12, UC13, UC14 / SD10 |
+| Original requirement (Stage 1) | The organizer changes the plan by typing, e.g. "move the keynote to 2 pm and add a 15-minute break after it". The agent turns this into operations on real agenda items, and `CommandMapper` turns those into commands. Unclear requests trigger a question. Approved changes form one `MacroCommand` that can be undone or redone as a unit. |
+| Changes from Stage 1 and why | Added a rename operation and `RenameAgendaItemCommand` (C5). Undo/redo history is saved in SQLite (C6), because each CLI command runs as a separate process and `agenda undo` would otherwise never work from the CLI. |
 | Status | **Implemented** (+ new rename operation) |
 | Classes / files | `cli/PlanningCliCommands.Agenda.Modify/Undo/Redo/History`, `cli/ConsoleProposalReviewer`, `gui/AgendaView` (*Modify with AI*), `gui/ChatPanel` (*Change plan*), `gui/AgentChatController.onModifyPlan`, `gui/EventController.onUndo/onRedo` (Ctrl+Z/Ctrl+Y), `EventPlannerFacade.modifyPlan/applyProposal/undo/redo`, `agent/workflow/PlanModificationWorkflow`, `agent/memory/MemoryManager`, `agent/CommandMapper`, `application/command/CommandHistory`, `MacroCommand`, `MoveSessionCommand`, `AddAgendaItemCommand`, `RemoveAgendaItemCommand`, `RenameAgendaItemCommand`, `AssignSpeakerCommand` |
 | Key methods | `call()`, `onModifyPlan()`, `modifyPlan()`, `CommandMapper.toCommand()`, `review()`, `applyProposal()`, `CommandHistory.execute/undo/redo()`, `MacroCommand.undo()`, `CommandHistory.snapshot/restore()` |
 | Design patterns | **Command**, Template Method, Facade |
 | Type | **Hybrid** |
-| Video | **[TO FILL]** |
+| Video | [`EventPilot_demo_final.mp4`](../EventPilot_demo_final.mp4) at **12:25** · online link: **[TO FILL]** |
 
 *Collaboration:* the agent sees the agenda with ids and the recent conversation; ambiguous references come back as a question ("Which one do you mean…?"). `CommandMapper` turns each operation into a typed command and rejects unknown items/rooms/speakers/operations. The approved set is one `MacroCommand`; undo reverses its steps in opposite order. The undo/redo stacks are serialized to SQLite after every change, so `eventpilot agenda undo` works in a later CLI process.
+
+![F12 screenshot](screenshots/features/F12_plan_change.png)
+*F12: a plain-language change turned into a reviewed command, with undo/redo afterwards.*
 
 ### Supporting use cases
 
@@ -252,6 +312,9 @@ Every AI workflow follows the same template: `PlanningWorkflow.execute()` → `g
 | UC13 Review & approve | `ProposalReviewer` interface; `ProposalReviewDialog`/`GuiProposalReviewer` (check boxes or radio buttons, reasons, warnings, collapsible tool trace); `ConsoleProposalReviewer` (`[y/N/select]`, `--yes` never applies blocked proposals); `EventPlannerFacade.applyProposal` re-checks against the current event. |
 | UC14 Undo / redo | `CommandHistory` per event (max 50), persisted; GUI buttons + Ctrl+Z/Y; CLI `agenda undo/redo/history`. |
 | UC15 Lifecycle | `Event` + `EventState` classes; facade additionally requires no serious conflicts and a plan within budget to confirm; GUI shows only allowed actions; CLI `event status <action>` (cancel asks for confirmation). |
+
+![UC15 screenshot](screenshots/features/UC15_lifecycle.png)
+*UC15: Confirm is refused until a venue is chosen (State pattern).*
 
 ---
 
@@ -342,6 +405,7 @@ Format: **Original design → Implemented change → Reason → Impact.** No Sta
 | C14 | Retrieval unspecified | BM25-style keyword ranking with planning synonyms (no embeddings) | No embedding API needed; deterministic and testable | `KnowledgeBase` |
 | C15 | Diagrams in UMLet | Stage 2 class diagrams in **PlantUML** (sources committed, rendered PNGs) | Diagrams can be regenerated from text as the code changes | `docs/stage2/diagrams` |
 | C16 | — (new helpers) | `TimeParser`, `SchemaValidator`, `PromptContext`, `Prompts`, `UsageTracker`, `ShellCommand`, `Screenshots` | Shared parsing of times, tool-argument validation, consistent prompt context, token/cost tracking | supporting classes |
+| C17 | CLI run one command at a time | **Standalone launch options**: `--llm claude\|ollama\|mock`, `--model`, `--light-model`, `--data`, and `--input task.txt` with `--mode create\|change\|ask` (e.g. `java -jar target/eventpilot.jar --llm claude --input samples/task.txt`) | The Stage 2 instructions ask for an agent that runs directly from a terminal on a task file, with a selectable LLM | `cli/LaunchOptions`, `Main`, `AppConfig`; sample task files in `samples/`; `LaunchOptionsTest` |
 
 ---
 
@@ -447,7 +511,7 @@ Implementation commits (all 51, in history order, taken from `git log`; work don
 
 ### 6.2 Checks performed
 
-* **Automated:** 101 JUnit 5 tests, all passing (`mvnw test`):
+* **Automated:** 106 JUnit 5 tests, all passing (`mvnw test`):
 
 | Test class | What it verifies |
 |---|---|
@@ -464,6 +528,7 @@ Implementation commits (all 51, in history order, taken from `git log`; work don
 | `OfflinePlannerTest` | every AI feature end-to-end through the real agent loop and tools with the offline planner |
 | `EventPlannerFacadeTest` | full flow through the facade, including undo in a new "process", lifecycle, invitations, FAQ escalation |
 | `CliTest` | CLI flow through `Main.runCli`, reviewer selection/auto-approve rules, shell tokenizer |
+| `LaunchOptionsTest` | `--llm`/`--model`/`--data` parsing and validation, task file → command (`mode:` line, comments, empty/missing file), launch overrides beat `.env`, `samples/task.txt` run end to end |
 
 * **Manual CLI walkthrough** of the README session (all commands, including rejected proposals, blocked changes, a failed delivery, FAQ escalation, undo/redo across processes, confirm).
 * **GUI smoke test:** `java -Deventpilot.smokeTest=true -Deventpilot.screenshotDir=<dir> -jar target/eventpilot.jar` starts the GUI on real data, captures every tab and exits (screenshots in `docs/stage2/screenshots/`).
@@ -497,18 +562,18 @@ Each video segment must show the feature ID/name, how it is invoked and its inpu
 
 | Feature | Interface(s) | What to show (suggested) | Video link + timestamp |
 |---|---|---|---|
-| F01 Create event | GUI chat + CLI `event create/answer` | incomplete description → questions → answer → created; non-event text declined | **[TO FILL]** |
-| F02 Attendees & RSVP | GUI Attendees | import `samples/attendees.csv` (report: 2 rejected, 1 duplicate), change an RSVP, pie chart | **[TO FILL]** |
-| F03 Venue recommendation | GUI Venue | needs "wheelchair accessible", review dialog with 3 options + tool trace, choose one | **[TO FILL]** |
-| F04 Agenda generation | GUI Agenda | preferences dialog, review, apply, timeline | **[TO FILL]** |
-| F05 Speaker scheduling | GUI Agenda / CLI `agenda schedule` | add speaker with availability, auto-schedule, blocked unavailable case | **[TO FILL]** |
-| F06 Conflicts | CLI `agenda conflicts/resolve` + GUI red rows | create a clash, detect, ask agent to fix, conflicts gone | **[TO FILL]** |
-| F07 Budget | GUI Budget | generate plan, add expense, over-plan alert on Dashboard | **[TO FILL]** |
-| F08 Catering | GUI Catering | dietary summary, plan, every diet covered | **[TO FILL]** |
-| F09 Tasks | GUI Tasks / CLI `task` | generate, drag to Done, "blocked by" refusal | **[TO FILL]** |
-| F10 Invitations | GUI Invitations / CLI `invite` | refused in DRAFT, start planning, draft (tone), edit, send, 1 failed delivery | **[TO FILL]** |
-| F11 FAQ | GUI chat FAQ / CLI `ask` | answered with sources; unknown question escalated → Dashboard alert | **[TO FILL]** |
-| F12 Plan change + undo | CLI `agenda modify/undo/redo` + GUI Ctrl+Z | change applied; ambiguous request → question; undo/redo | **[TO FILL]** |
-| UC15 Lifecycle | GUI top bar | Start planning → Confirm (refused with reasons, then OK) | **[TO FILL]** |
+| F01 Create event | GUI chat + CLI `event create/answer` | incomplete description → questions → answer → created; non-event text declined | `EventPilot_demo_final.mp4` 0:35 · online: **[TO FILL]** |
+| F02 Attendees & RSVP | GUI Attendees | import `samples/attendees.csv` (report: 2 rejected, 1 duplicate), change an RSVP, pie chart | `EventPilot_demo_final.mp4` 1:35 · online: **[TO FILL]** |
+| F03 Venue recommendation | GUI Venue | needs "wheelchair accessible", review dialog with 3 options + tool trace, choose one | `EventPilot_demo_final.mp4` 2:50 · online: **[TO FILL]** |
+| F04 Agenda generation | GUI Agenda | preferences dialog, review, apply, timeline | `EventPilot_demo_final.mp4` 3:31 · online: **[TO FILL]** |
+| F05 Speaker scheduling | GUI Agenda / CLI `agenda schedule` | add speaker with availability, auto-schedule, blocked unavailable case | `EventPilot_demo_final.mp4` 4:17 · online: **[TO FILL]** |
+| F06 Conflicts | CLI `agenda conflicts/resolve` + GUI red rows | create a clash, detect, ask agent to fix, conflicts gone | `EventPilot_demo_final.mp4` 5:22 · online: **[TO FILL]** |
+| F07 Budget | GUI Budget | generate plan, add expense, over-plan alert on Dashboard | `EventPilot_demo_final.mp4` 6:30 · online: **[TO FILL]** |
+| F08 Catering | GUI Catering | dietary summary, plan, every diet covered | `EventPilot_demo_final.mp4` 7:46 · online: **[TO FILL]** |
+| F09 Tasks | GUI Tasks / CLI `task` | generate, drag to Done, "blocked by" refusal | `EventPilot_demo_final.mp4` 8:41 · online: **[TO FILL]** |
+| F10 Invitations | GUI Invitations / CLI `invite` | refused in DRAFT, start planning, draft (tone), edit, send, 1 failed delivery | `EventPilot_demo_final.mp4` 9:52 · online: **[TO FILL]** |
+| F11 FAQ | GUI chat FAQ / CLI `ask` | answered with sources; unknown question escalated → Dashboard alert | `EventPilot_demo_final.mp4` 11:03 · online: **[TO FILL]** |
+| F12 Plan change + undo | CLI `agenda modify/undo/redo` + GUI Ctrl+Z | change applied; ambiguous request → question; undo/redo | `EventPilot_demo_final.mp4` 12:25 · online: **[TO FILL]** |
+| UC15 Lifecycle | GUI top bar | Start planning → Confirm (refused with reasons, then OK) | `EventPilot_demo_final.mp4` 14:12 · online: **[TO FILL]** |
 
 *End of Stage 2 report — Mohammed Faraz Kabbo, EECS 3311, Fall 2026.*

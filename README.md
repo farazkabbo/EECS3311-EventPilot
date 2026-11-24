@@ -69,7 +69,7 @@ Without a key the app still runs, using the offline planner (see "AI providers")
 ./mvnw -DskipTests package         # macOS / Linux
 ```
 
-This creates `target/eventpilot.jar` (one runnable jar containing the GUI and the CLI). Run the tests with `.\mvnw.cmd test` or `./mvnw test` (101 JUnit tests, no key needed).
+This creates `target/eventpilot.jar` (one runnable jar containing the GUI and the CLI). Run the tests with `.\mvnw.cmd test` or `./mvnw test` (106 JUnit tests, no key needed).
 
 ## 2. Local configuration and API key (never committed)
 
@@ -147,6 +147,67 @@ In the examples below, `eventpilot` stands for `.\eventpilot.cmd` (Windows) or `
 ![Dashboard](docs/stage2/screenshots/gui_dashboard.png)
 * Every AI action opens a **review dialog** listing the proposed changes, their reasons, guardrail warnings and the agent's tool calls. Nothing changes until you click *Apply*.
 
+### Standalone CLI: run the agent on a task file
+
+The jar is a standalone command-line agent: it needs no GUI and no Maven, just Java 17+.
+
+```bash
+java -jar target/eventpilot.jar --llm claude --input samples/task.txt
+```
+
+[`samples/task.txt`](samples/task.txt) holds the task in plain language:
+
+```text
+# Lines starting with # are ignored.
+mode: create
+Plan a robotics workshop for 80 people on December 12 from 9am to 5pm in Toronto.
+The budget is $9000. We need a wheelchair accessible venue.
+```
+
+Output (live Claude):
+
+```text
+Task from samples/task.txt -> eventpilot event create  (AI: claude)
+OK  Created "Robotics Workshop" (65645b74) as a draft. It is now the selected event.
+
+== Robotics Workshop [65645b74] ================================
+  Type: workshop   Status: DRAFT
+  When: 2026-12-12 09:00-17:00
+  Where: Toronto (no venue yet)
+  Expected attendance: 80   Budget limit: $9000.00
+  Rooms: [Main Hall (80)]
+  Allowed lifecycle actions: [START_PLANNING, CANCEL]
+```
+
+If details are missing, the agent prints its follow-up questions instead; answer them with `eventpilot event answer "..."`.
+
+**Launch options** (they can be combined with any command, before or after it):
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--llm <claude\|ollama\|mock>` (aliases `--llm-api`, `-LLMAPI`) | LLM provider for this run | `LLM_PROVIDER` in `.env` |
+| `--model <id>` | Planning model (tool use), e.g. `claude-sonnet-5-5` | `LLM_MODEL` |
+| `--light-model <id>` | Model for FAQ answers and invitations | `LLM_LIGHT_MODEL` |
+| `-i`, `--input <file>` | Run the agent on the task written in the file | — |
+| `--mode <create\|change\|ask>` | What to do with the task: plan a new event (F01), change the selected event's plan (F12), or answer an attendee question (F11) | the file's `mode:` line, else `create` |
+| `--data <folder>` | Folder for the SQLite database and e-mail outbox | `data` |
+| `-y`, `--yes` | Apply agent proposals without asking (never applies proposals with blocking problems) | ask `y/N` |
+| `-e`, `--event <id>` | Event to work on | the one chosen with `event use` |
+| `-h`, `--help` / `-V`, `--version` | Help / version | |
+
+The API key is never a command-line option. It is read only from `.env` or the environment. With `--llm claude` and no key, EventPilot warns you and uses the offline planner.
+
+More task files: [`samples/task-change.txt`](samples/task-change.txt) (`mode: change`, needs an event with an agenda) and [`samples/task-ask.txt`](samples/task-ask.txt) (`mode: ask`). For example:
+
+```bash
+java -jar target/eventpilot.jar --llm claude -y agenda generate
+java -jar target/eventpilot.jar --llm claude --input samples/task-change.txt
+java -jar target/eventpilot.jar --llm claude --input samples/task-ask.txt
+java -jar target/eventpilot.jar --llm mock --data demo-data --input samples/task.txt   # offline, separate database
+```
+
+Exit codes: `0` success, `1` refused by a business rule, `2` the AI was unavailable (nothing changed), `64` bad launch option.
+
 ### CLI example session
 
 ```bash
@@ -179,20 +240,22 @@ Add `-y` to approve proposals automatically (never applies proposals with blocki
 
 ## Features (F01–F12)
 
-| ID | Feature | GUI | CLI |
-|---|---|---|---|
-| F01 | Create event from a description (AI + clarifying questions) | Chat ▸ Create event | `event create`, `event answer` |
-| F02 | Attendee & RSVP management, CSV import | Attendees | `attendee add/import/rsvp/list` |
-| F03 | Venue recommendation (tool use) | Venue | `venue recommend` |
-| F04 | Agenda generation | Agenda ▸ Generate | `agenda generate` |
-| F05 | Speaker scheduling | Agenda ▸ Auto-schedule | `agenda schedule` |
-| F06 | Conflict detection & AI resolution | Agenda ▸ Check / Ask agent to fix | `agenda conflicts/resolve` |
-| F07 | Budget planning & expense tracking | Budget | `budget generate/expense/status` |
-| F08 | Dietary-aware catering | Catering | `catering summary/plan` |
-| F09 | Task plan & tracking | Tasks | `task generate/list/status` |
-| F10 | Invitation drafting & sending | Invitations | `invite draft/edit/send` |
-| F11 | Attendee FAQ agent (RAG) | Chat ▸ Ask FAQ | `ask` |
-| F12 | Plain-language plan changes + undo/redo | Chat ▸ Change plan, Agenda ▸ Modify | `agenda modify/undo/redo` |
+| ID | Feature | GUI | CLI | Screenshot | Video |
+|---|---|---|---|---|---|
+| F01 | Create event from a description (AI + clarifying questions) | Chat ▸ Create event | `event create`, `event answer` | [view](docs/stage2/screenshots/features/F01_create_event.png) | 0:35 |
+| F02 | Attendee & RSVP management, CSV import | Attendees | `attendee add/import/rsvp/list` | [view](docs/stage2/screenshots/features/F02_attendees.png) | 1:35 |
+| F03 | Venue recommendation (tool use) | Venue | `venue recommend` | [view](docs/stage2/screenshots/features/F03_venue.png) | 2:50 |
+| F04 | Agenda generation | Agenda ▸ Generate | `agenda generate` | [view](docs/stage2/screenshots/features/F04_agenda.png) | 3:31 |
+| F05 | Speaker scheduling | Agenda ▸ Auto-schedule | `agenda schedule` | [view](docs/stage2/screenshots/features/F05_speakers.png) | 4:17 |
+| F06 | Conflict detection & AI resolution | Agenda ▸ Check / Ask agent to fix | `agenda conflicts/resolve` | [view](docs/stage2/screenshots/features/F06_conflicts.png) | 5:22 |
+| F07 | Budget planning & expense tracking | Budget | `budget generate/expense/status` | [view](docs/stage2/screenshots/features/F07_budget.png) | 6:30 |
+| F08 | Dietary-aware catering | Catering | `catering summary/plan` | [view](docs/stage2/screenshots/features/F08_catering.png) | 7:46 |
+| F09 | Task plan & tracking | Tasks | `task generate/list/status` | [view](docs/stage2/screenshots/features/F09_tasks.png) | 8:41 |
+| F10 | Invitation drafting & sending | Invitations | `invite draft/edit/send` | [view](docs/stage2/screenshots/features/F10_invitations.png) | 9:52 |
+| F11 | Attendee FAQ agent (RAG) | Chat ▸ Ask FAQ | `ask` | [view](docs/stage2/screenshots/features/F11_faq.png) | 11:03 |
+| F12 | Plain-language plan changes + undo/redo | Chat ▸ Change plan, Agenda ▸ Modify | `agenda modify/undo/redo` | [view](docs/stage2/screenshots/features/F12_plan_change.png) | 12:25 |
+
+For each feature, the [Stage 2 report](docs/stage2/stage2-report.md#2-feature-to-implementation-mapping) gives the original Stage 1 requirement, how it was implemented (classes, methods, patterns), what changed and why, and a screenshot.
 
 ## Design patterns (implemented)
 
@@ -210,6 +273,7 @@ src/main/java/com/eventpilot/
   cli/             picocli commands      gui/  JavaFX views and controllers
 src/main/resources/data/venues.json   sample venue dataset (fictional venues)
 samples/attendees.csv                 sample attendees (contains deliberate bad rows)
+samples/task*.txt                     sample task files for --input
 docs/stage1/ docs/stage2/             reports, UML and screenshots
 docs/EventPilot_demo_final.mp4        demo video
 ```
