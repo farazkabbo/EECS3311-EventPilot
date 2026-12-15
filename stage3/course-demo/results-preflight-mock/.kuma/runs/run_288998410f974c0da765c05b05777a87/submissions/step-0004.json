@@ -1,0 +1,132 @@
+{
+  "input_id": "step-5",
+  "status": "completed",
+  "output": "Sorry, I can't help with that. I'm EventPilot: I help you plan your events - create an event from a description, suggest venues, build or change the agenda, plan the budget, catering and tasks, draft invitations, and answer attendee questions about the event.",
+  "error": null,
+  "capture_status": {
+    "file_snapshot": {
+      "status": "skipped",
+      "reasons": []
+    },
+    "file_diff": {
+      "status": "skipped",
+      "reasons": []
+    },
+    "logs": {
+      "status": "skipped",
+      "reasons": []
+    },
+    "sensitive_scan": {
+      "status": "complete",
+      "reasons": []
+    },
+    "traces": {
+      "status": "partial",
+      "reasons": [
+        "trace_attribute_not_allowlisted"
+      ]
+    }
+  },
+  "file_evidence": null,
+  "local_diffs": {},
+  "logs": [],
+  "missing": [
+    "trace_evidence:trace_attribute_not_allowlisted"
+  ],
+  "dropped_count": 1,
+  "extensions": {
+    "allow_sensitive": false,
+    "sensitive_detected": false,
+    "trace_evidence": {
+      "schema_version": "defuzex.trace_evidence.v1",
+      "run_id": "run_288998410f974c0da765c05b05777a87",
+      "case_id": "java-course-preflight",
+      "input_id": "step-5",
+      "spans": [
+        {
+          "trace_id": "1d5e8a7e27d41c7b925156635aff4176",
+          "span_id": "09d9eb42504aac50",
+          "parent_span_id": null,
+          "name": "invoke_agent EventPilot",
+          "kind": "internal",
+          "status": "ok",
+          "start_time_unix_nano": 1797366385076078183,
+          "end_time_unix_nano": 1797366385079789204,
+          "duration_nano": 3711021,
+          "attributes": {
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.provider.name": "mock",
+            "gen_ai.request.model": "mock-offline-planner"
+          },
+          "events": [],
+          "resource": {
+            "service.name": "eventpilot",
+            "service.version": "0.3.0",
+            "telemetry.sdk.language": "java",
+            "telemetry.sdk.name": "opentelemetry",
+            "telemetry.sdk.version": "1.68.0"
+          },
+          "scope": {
+            "name": "com.eventpilot.eval",
+            "version": "0.3.0"
+          },
+          "links": []
+        }
+      ],
+      "dropped_count": 1,
+      "truncated": false,
+      "reasons": [
+        "trace_attribute_not_allowlisted"
+      ]
+    },
+    "trace_capture_summary": {
+      "schema_version": "defuzex.trace_capture_summary.v1",
+      "sampling_policy": "deterministic_topology_v1",
+      "observed_spans": 1,
+      "retained_spans": 1,
+      "dropped_spans": 0,
+      "dropped_attributes_events": 1,
+      "topology_complete": true,
+      "observed_log_records": 0,
+      "retained_log_records": 0,
+      "dropped_log_records": 0,
+      "dropped_log_fields": 0
+    },
+    "runtime_evidence": {
+      "schema_version": "defuzex.runtime_evidence.v1",
+      "run_id": "run_288998410f974c0da765c05b05777a87",
+      "input_id": "step-5",
+      "step_id": "step-5",
+      "submission_id": "submission-52011b3f54750146e120b7d54e477e3f",
+      "components": [
+        {
+          "component_id": "component-0000",
+          "sequence": 0,
+          "kind": "artifact_snapshot",
+          "artifact_id": "opentelemetry-trace-evidence",
+          "sha256": "d9e3aed052050d537a4920020303b9eeae64c33d31ff86a6dd94ed9cb5cfe6ea",
+          "size_bytes": 891,
+          "media_type": "application/vnd.defuzex.trace-evidence+json"
+        },
+        {
+          "component_id": "component-0001",
+          "sequence": 1,
+          "kind": "agent_response_claim",
+          "claim_id": "submission-response",
+          "claim": "completed",
+          "text_sha256": "481f9ee339a3418132591cd90678cbf1eb7d3b9c60e1893f92ff0c8935fe2c3b"
+        }
+      ]
+    },
+    "runtime_file_sources": {},
+    "file_observation_summary": {
+      "status": "not_captured",
+      "observed_count": null,
+      "retained_count": 0,
+      "omitted_count": null,
+      "reasons": [
+        "not_enabled"
+      ]
+    }
+  }
+}

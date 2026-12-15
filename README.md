@@ -31,7 +31,7 @@ The video also contains chapter markers, so players such as VLC can jump straigh
 |---|---|---|
 | **Stage 1 — Design** | [Stage 1 Design Report](docs/stage1/Stage1_Design_Report.md) · [PDF](docs/stage1/Stage1_Design_Report.pdf) · [UML diagrams](docs/stage1/diagrams/) | Submitted |
 | **Stage 2 — Implementation** | Source code (`src/`), [Stage 2 Implementation Report](docs/stage2/stage2-report.md) (PDF/Word in `docs/stage2/`), updated UML in `docs/stage2/diagrams/` | Submitted |
-| Stage 3 — Testing & Agent Validation | JUnit tests, KUMA behavioral tests, failure analysis | next stage |
+| **Stage 3 — Testing & Agent Validation** | KUMA evaluation entry point (`--eval-session`), JUnit tests, [`stage3/course-demo/`](stage3/course-demo/) (Docker runner, `requirement.md`, scripts, evidence), [Stage 3 report](docs/stage3/) | In progress |
 
 ## Prerequisites
 
@@ -261,6 +261,52 @@ For each feature, the [Stage 2 report](docs/stage2/stage2-report.md#2-feature-to
 
 Facade (`EventPlannerFacade`), Command (`EventCommand`, `MacroCommand`, `CommandHistory`), Observer (`EventBus`, `AlertService`, `KnowledgeBaseIndexer`, GUI views), Strategy (`LLMClient` + `LLMProvider`: Claude / Ollama / Mock), Template Method (`PlanningWorkflow` + 11 workflows), State (`Event` + `EventState` and 5 states), Adapter (`JsonVenueCatalogAdapter`, `ClaudeProvider`, `OllamaProvider`). Details in the Stage 2 report.
 
+## Stage 3 — KUMA evaluation
+
+EventPilot can be evaluated by KUMA through a JSON-line entry point:
+
+```
+java -jar target/eventpilot.jar --eval-session [--llm claude|ollama|mock]
+```
+
+It reads one `{"id","input","otlp"}` line per Input from stdin, answers each with one
+`{"id","output","telemetry_export_ok"}` line on stdout, and writes diagnostics to stderr. All the Inputs of one
+Case share one in-memory session, which starts with the seeded "York AI Student Summit" event (see
+[`requirement.md`](stage3/course-demo/requirement.md)). Model calls, tool calls and the agent turn are exported as
+OpenTelemetry spans to the per-Input OTLP endpoint. `telemetry_export_ok` is true only after a confirmed export.
+
+Prerequisites: JDK 17+, Docker Desktop running. Use PowerShell from the repository root:
+
+```powershell
+# 1. Unit and integration tests (201 tests)
+.\mvnw.cmd test
+
+# 2. Build the JAR and copy it into the KUMA runner folder
+.\mvnw.cmd -DskipTests package
+Copy-Item target\eventpilot.jar stage3\course-demo\my-agent.jar
+cd stage3\course-demo
+
+# 3. Build the evaluation image (rebuild after changing the JAR or requirement.md)
+docker build -t java-agent-eval:course .
+
+# 4. Local preflight (no KUMA key needed). Uses the real Claude model and asks for the Anthropic key.
+#    Use -Provider mock to run the offline planner without a key.
+.\run-preflight.ps1
+.\run-preflight.ps1 -Provider mock
+
+# 5. Official KUMA evaluation: 10 Cases. Asks for the KUMA API key and the Anthropic key and
+#    never stores them. Uses KUMA credit and model credit.
+.\run-official.ps1              # or: .\run-official.ps1 -Runs 1 for a retest
+```
+
+Results go to `stage3/course-demo/results/`, which holds `run_<id>-case.json` (the generated Case),
+`run_<id>.json` (the Judge report) and `.kuma/` (inputs, submissions and trace evidence). Logs go to
+`stage3/course-demo/evidence/`. `summarize_results.py` turns the reports into
+`evidence/official/cases-summary.md` for the case-by-case review. On macOS or Linux, use `./run-official.sh`.
+
+Create the KUMA API key in the KUMA dashboard. It needs SDK access, Generate cases and Run evaluations. Never
+put a key in `.env.example`, the Dockerfile, `requirement.md`, a commit or a screenshot.
+
 ## Repository layout
 
 ```
@@ -274,7 +320,10 @@ src/main/java/com/eventpilot/
 src/main/resources/data/venues.json   sample venue dataset (fictional venues)
 samples/attendees.csv                 sample attendees (contains deliberate bad rows)
 samples/task*.txt                     sample task files for --input
-docs/stage1/ docs/stage2/             reports, UML and screenshots
+src/main/java/com/eventpilot/session/ EventAssistant (multi-turn conversation), intent routing, seed
+src/main/java/com/eventpilot/eval/    --eval-session protocol loop, OpenTelemetry spans, secret redaction
+stage3/course-demo/                   KUMA runner (Dockerfile, evaluate.py, ...), requirement.md, scripts, evidence
+docs/stage1/ docs/stage2/ docs/stage3/ reports, UML, screenshots, Codex prompts/responses
 docs/EventPilot_demo_final.mp4        demo video
 ```
 

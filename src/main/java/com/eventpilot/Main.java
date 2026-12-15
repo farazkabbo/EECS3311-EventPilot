@@ -15,10 +15,49 @@ import picocli.CommandLine;
  */
 public final class Main {
 
+    /** KUMA evaluation mode: one JSON line in, one JSON line out, one agent session per process. */
+    public static final String EVAL_SESSION = "--eval-session";
+
     private Main() {
     }
 
+    /**
+     * {@code java -jar eventpilot.jar --eval-session [--llm mock|claude] [--model ...]}. Handled before
+     * anything that could print to stdout. Uses a throw-away data folder (the e-mail outbox) and an
+     * in-memory repository, so evaluation Cases never touch or share the normal database.
+     */
+    private static void startEvalSession(String[] args) {
+        LaunchOptions launch;
+        try {
+            launch = LaunchOptions.parse(java.util.Arrays.stream(args).filter(a -> !a.equals(EVAL_SESSION))
+                    .toArray(String[]::new));
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(64);
+            return;
+        }
+        if (!launch.remaining().isEmpty() || launch.hasInput()) {
+            System.err.println("Usage: java -jar eventpilot.jar --eval-session [--llm claude|ollama|mock] [--model id]");
+            System.exit(2);
+            return;
+        }
+        java.util.Map<String, String> overrides = new java.util.HashMap<>(launch.configOverrides());
+        try {
+            overrides.put("EVENTPILOT_DATA_DIR", java.nio.file.Files.createTempDirectory("eventpilot-eval").toString());
+        } catch (java.io.IOException e) {
+            System.err.println("Cannot create a temporary data folder: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+        AppConfig.setLaunchOverrides(overrides);
+        com.eventpilot.eval.EvalMain.start(AppConfig.load());
+    }
+
     public static void main(String[] args) {
+        if (java.util.Arrays.asList(args).contains(EVAL_SESSION)) {
+            startEvalSession(args);
+            return;
+        }
         LaunchOptions launch;
         String[] cliArgs;
         try {

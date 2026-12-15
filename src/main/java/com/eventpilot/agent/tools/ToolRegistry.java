@@ -18,9 +18,16 @@ import java.util.Map;
 public class ToolRegistry {
 
     private final Map<String, AgentTool> tools = new LinkedHashMap<>();
+    private volatile ToolInterceptor interceptor = ToolInterceptor.NONE;
 
     public ToolRegistry register(AgentTool tool) {
         tools.put(tool.name(), tool);
+        return this;
+    }
+
+    /** Installs a hook that sees every execution (used for trace evidence). */
+    public ToolRegistry setInterceptor(ToolInterceptor newInterceptor) {
+        this.interceptor = newInterceptor == null ? ToolInterceptor.NONE : newInterceptor;
         return this;
     }
 
@@ -41,6 +48,10 @@ public class ToolRegistry {
     }
 
     public ChatMessage.ToolResult execute(ChatMessage.ToolCall call, Collection<String> allowed, ToolContext context) {
+        return interceptor.intercept(call, () -> run(call, allowed, context));
+    }
+
+    private ChatMessage.ToolResult run(ChatMessage.ToolCall call, Collection<String> allowed, ToolContext context) {
         AgentTool tool = tools.get(call.name());
         if (tool == null || !allowed.contains(call.name())) {
             return error(call, "Tool \"" + call.name() + "\" is not available. Available tools: " + allowed);

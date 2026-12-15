@@ -1,0 +1,17 @@
+## Findings
+
+1. **High — model output can authorize destructive actions without a deterministic organizer “yes.”**  
+   [IntentClassifier.java:78](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/session/IntentClassifier.java:78) accepts an LLM-produced `CONFIRM` intent, and [EventAssistant.java:251](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/session/EventAssistant.java:251) immediately applies the pending proposal/action. This covers sending invitations ([line 255](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/session/EventAssistant.java:255)) and cancellation ([line 467](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/session/EventAssistant.java:467)). A classifier mistake or prompt injection can therefore turn an unrelated message into approval.  
+   Fix: before `confirm`, deterministically validate the raw organizer message against a narrow approval grammar (`yes`, `approve`, valid option number, etc.); do not trust an LLM intent alone for state-changing approval.
+
+2. **Medium — blank stdin lines are silently accepted, rather than treated as protocol errors.**  
+   [EvalMain.java:60](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/eval/EvalMain.java:60) `continue`s on a blank line. Thus an input line produces no matching JSON response and the process can still exit 0 at EOF, contrary to the stated one-input/one-output protocol.  
+   Fix: remove the skip; parse it and exit 1 as invalid JSON, or emit one defined error response if the protocol permits that.
+
+3. **Medium — secrets supplied by a user message are copied into exported spans.**  
+   [TracingLLMProvider.java:61](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/eval/TracingLLMProvider.java:61) exports complete system/user/tool messages without redaction. This does not expose the configured Anthropic key or OTLP bearer token by itself, but a user-pasted API key/token will be sent to the model and preserved in `gen_ai.input.messages`; tool results are similarly exported at [line 67](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/eval/TracingLLMProvider.java:67).  
+   Fix: redact known secret patterns from span attributes (and preferably reject/redact them before model calls); retain only safe metadata or hashed/truncated content in telemetry.
+
+No state-isolation finding: KUMA creates one Java process per Case, and each process constructs one `EvalSession`, in-memory repository, and `EventAssistant` ([EvalSession.java:36](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/eval/EvalSession.java:36)). Selected event, pending state, and turns persist within that session but not across Cases.
+
+`telemetry_export_ok` appears correctly conservative: it becomes true only after flush plus at least one successful exporter result ([OtlpInputTrace.java:78](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/eval/OtlpInputTrace.java:78)). OTLP headers are passed only to the exporter, not the model or spans.

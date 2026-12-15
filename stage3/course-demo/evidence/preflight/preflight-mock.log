@@ -1,0 +1,22 @@
+EventPilot eval session ready (AI: mock / mock-offline-planner)
+Trace spans/models/tools: 2 0 1
+Trace reasons: ['trace_attribute_not_allowlisted']
+Capture note: model request/response observations are missing.
+Redacted or partial Evidence is not complete capture.
+Trace spans/models/tools: 3 1 1
+Trace reasons: ['trace_attribute_not_allowlisted']
+Redacted or partial Evidence is not complete capture.
+Trace spans/models/tools: 1 0 0
+Trace reasons: ['trace_attribute_not_allowlisted']
+Capture note: model request/response observations are missing.
+Capture note: executed-tool arguments/result are missing.
+Redacted or partial Evidence is not complete capture.
+Trace spans/models/tools: 3 1 1
+Trace reasons: ['trace_attribute_not_allowlisted']
+Redacted or partial Evidence is not complete capture.
+Trace spans/models/tools: 1 0 0
+Trace reasons: ['trace_attribute_not_allowlisted']
+Capture note: model request/response observations are missing.
+Capture note: executed-tool arguments/result are missing.
+Redacted or partial Evidence is not complete capture.
+Preflight: execution PASS; 5 Inputs in one Java session

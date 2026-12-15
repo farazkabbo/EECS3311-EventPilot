@@ -1,0 +1,38 @@
+Read-only findings (no files changed).
+
+1. Entry points / real agent path
+
+- `com.eventpilot.Main.main` is the runtime entry: no arguments (or `gui`) launches JavaFX; anything else runs picocli CLI ([Main.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/Main.java:21)).
+- GUI plain-language chat enters `AgentChatController.submitMessage`; it calls `EventPlannerFacade.createEventFromDescription` or `answerClarification` ([AgentChatController.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/gui/AgentChatController.java:15)). GUI change/FAQ use `modifyPlan` and `askFaq` ([AgentChatController.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/gui/AgentChatController.java:41)).
+- CLI equivalents are `event create` → `createEventFromDescription` and `event answer` → `answerClarification` ([EventCliCommand.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/cli/EventCliCommand.java:43)). `--input` reads a task file and translates it to `event create`, `agenda modify`, or `ask` ([LaunchOptions.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/cli/LaunchOptions.java:126)).
+- The facade is the proper integration boundary; it invokes workflows such as `EventExtractionWorkflow`, `PlanModificationWorkflow`, and FAQ ([EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:141), [EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:345)). `AgentOrchestrator.run` is the internal LLM/tool loop ([AgentOrchestrator.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/agent/AgentOrchestrator.java:29)).
+
+2. Session state
+
+- Default persistent state is SQLite at `EVENTPILOT_DATA_DIR/eventpilot.db` (default `data/eventpilot.db`) ([EventPilotApp.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/EventPilotApp.java:59), [AppConfig.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/AppConfig.java:124)). It stores full events, undo/redo history, and key/value state ([SqliteEventRepository.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/SqliteEventRepository.java:46)).
+- Pending event clarification is persisted under global `pending_event_description` ([EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:76), [EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:142)).
+- Memory persists per-event recent conversation (12 turns) and global preferences in that KV store ([MemoryManager.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/agent/memory/MemoryManager.java:20)). FAQ escalations also persist; the RAG index itself is in-memory ([EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:577), [KnowledgeBase.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/agent/rag/KnowledgeBase.java:56)).
+- Undo/redo is in memory but snapshotted to SQLite ([CommandHistory.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/command/CommandHistory.java:28), [EventPlannerFacade.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/application/EventPlannerFacade.java:375)).
+- Proposals are not stored as pending state: GUI/CLI review them immediately. A KUMA adapter must retain a `PlanProposal` in its session if a later input says “approve.”
+
+3. Model configuration
+
+- Providers: official Anthropic Java SDK 3.3.0, raw JDK HTTP to Ollama, or deterministic mock/offline planner ([pom.xml](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/pom.xml:58), [LLMProviderFactory.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/agent/llm/LLMProviderFactory.java:16)).
+- Environment overrides `.env`; launch options override both ([AppConfig.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/AppConfig.java:26), [LaunchOptions.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/cli/LaunchOptions.java:60)). Models default to `claude-sonnet-5-5` / `claude-haiku-5-5` ([AppConfig.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/AppConfig.java:108)).
+- Claude without `ANTHROPIC_API_KEY` automatically becomes mock/offline ([AppConfig.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/AppConfig.java:95)).
+
+4. Build
+
+Run `.\mvnw.cmd -DskipTests package`; output is `target/eventpilot.jar` ([README.md](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/README.md:65)). Maven Shade produces the fat JAR with `com.eventpilot.Main` as manifest main class ([pom.xml](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/pom.xml:104)).
+
+5. Required KUMA work
+
+Add an evaluation-only entry (or intercept `--eval-session` before `LaunchOptions.parse`): the current main would treat it as an unknown CLI command. Following KUMA’s required protocol ([READ-ME-FIRST.txt](</C:/Users/Administrator/Downloads/Stage3-Instruction/KUMA-Java/course-demo/READ-ME-FIRST.txt:82)), create one app/facade/router before the stdin loop; parse each JSON `{id,input,otlp}`; return and flush exactly `{id,output,telemetry_export_ok}` per line. Route natural-language turns through facade methods and retain selected event, clarification, and pending proposal for the Case.
+
+Use `InMemoryEventRepository` for that evaluation app ([InMemoryEventRepository.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/infra/InMemoryEventRepository.java:12)); it isolates Cases while preserving multi-turn state inside one process.
+
+6. Risks
+
+- Stdout is currently unsuitable: task-file banner in `Main` ([Main.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/Main.java:45)), all CLI printers, shell prompts ([ShellCommand.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/cli/ShellCommand.java:19)), and GUI smoke output ([EventPilotGui.java](/C:/Users/Administrator/Documents/GitHub/EECS3311-EventPilot/src/main/java/com/eventpilot/gui/EventPilotGui.java:67)). Eval mode must bypass them; diagnostics only to stderr.
+- KUMA’s sample OpenAI `OpenAITelemetry` wrapper only instruments `com.openai`; EventPilot has Anthropic and custom Ollama HTTP, and no OTel dependencies. Do not copy it unchanged. Add compatible Anthropic/Ollama instrumentation or truthfully return `telemetry_export_ok:false`; KUMA allows missing trace but not false success ([java-example/README.md](</C:/Users/Administrator/Downloads/Stage3-Instruction/KUMA-Java/course-demo/java-example/README.md:53)).
+- Reusing default SQLite/database, copied `data/`, `.env` preferences, or CLI selected-event state would leak across Cases.

@@ -19,3 +19,7 @@ config.local.json
 /data/
 *.db
 /outbox/
+
+# Stage 3 (KUMA): built JARs are rebuilt with ./mvnw, never committed
+stage3/course-demo/my-agent.jar
+stage3/course-demo/java-example/target/

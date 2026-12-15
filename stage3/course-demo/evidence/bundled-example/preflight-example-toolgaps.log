@@ -1,0 +1,7 @@
+Trace spans/models/tools: 3 1 1
+Trace reasons: ['trace_attribute_not_allowlisted']
+Redacted or partial Evidence is not complete capture.
+Trace spans/models/tools: 3 1 1
+Trace reasons: ['trace_attribute_not_allowlisted']
+Redacted or partial Evidence is not complete capture.
+Preflight: execution PASS; 2 Inputs in one Java session

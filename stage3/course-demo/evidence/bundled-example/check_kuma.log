@@ -1,0 +1,4 @@
+KUMA version: 0.3.10
+Local check: PASS
+Score: 100/100
+Reason: Output exactly matched the published rule.
