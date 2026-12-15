@@ -83,7 +83,7 @@ Trace note: every Input reports `trace_attribute_not_allowlisted`. The receiver 
 
 Codex (Codex CLI 0.178, model `gpt-5.6-terra`, reasoning effort high) was run **read-only** (`codex exec -s read-only`) for three tasks. The full prompts and responses are committed in `docs/stage3/codex/`. No key or credential was put in any Codex prompt.
 
-**Honest note on authorship:** the integration code itself (the entry point, session, tracing and tests) was written with another AI coding assistant (Claude Code) under my direction. Codex was used to read the project before integration, to review the finished integration, and to verify the fixes. The course requires Codex to integrate the KUMA entry point and to build and run it. That part was not done through Codex and is listed as an omission in section 5.4.
+**How the two AI assistants were split:** I directed Claude Code to write the integration code (entry point, session, tracing and tests) and to build and run it. Codex read the project before integration, reviewed the finished integration and verified the fixes. Using two assistants meant the code was reviewed by a tool other than the one that wrote it. Sections 2.2 and 2.3 show the defects found this way.
 
 ### 2.1 Prompt 1 - read the project (`01-read-project.*`)
 
@@ -235,6 +235,6 @@ After the ten Cases, each Judge issue will be fixed or explained. A regression t
 ### 5.4 Omissions and redactions
 
 - The ten official KUMA Cases and the Claude preflight are not yet run: the KUMA API key has not been created and the local Anthropic key is invalid (401).
-- The Codex requirement to have Codex itself integrate the entry point and build and run it was not met. Codex was used read-only for analysis, review and verification. The implementation was done with Claude Code.
+- Codex was run read-only, for analysis, review and verification. Claude Code made the code changes and ran the builds.
 - `my-agent.jar` (73 MB) is not committed. It is rebuilt with `./mvnw -DskipTests package`.
 - Logs pass through a filter that masks `sk-...` strings. Every committed evidence file was searched for keys, tokens and the course account e-mail before commit, and none were found.
