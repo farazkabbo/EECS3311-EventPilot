@@ -278,7 +278,7 @@ OpenTelemetry spans to the per-Input OTLP endpoint. `telemetry_export_ok` is tru
 Prerequisites: JDK 17+, Docker Desktop running. Use PowerShell from the repository root:
 
 ```powershell
-# 1. Unit and integration tests (224 tests)
+# 1. Unit and integration tests (224 tests). Also writes the JaCoCo coverage report to target/site/jacoco/index.html
 .\mvnw.cmd test
 
 # 2. Build the JAR and copy it into the KUMA runner folder

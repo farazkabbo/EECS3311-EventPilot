@@ -1,0 +1,23 @@
+JaCoCo 0.8.12 coverage after './mvnw -B test' (224 tests). package|lines covered/total|line %|branches covered/total|branch %
+(root)|44/95|46%|0/22|0%
+.agent|174/207|84%|119/156|76%
+.agent.llm|153/256|60%|38/88|43%
+.agent.memory|37/45|82%|10/14|71%
+.agent.offline|689/780|88%|375/561|67%
+.agent.rag|116/122|95%|53/65|82%
+.agent.tools|224/243|92%|91/130|70%
+.agent.workflow|536/578|93%|197/264|75%
+.application|229/319|72%|53/92|58%
+.application.command|181/221|82%|45/66|68%
+.application.event|65/75|87%|18/24|75%
+.application.proposal|51/58|88%|17/24|71%
+.cli|351/610|58%|135/260|52%
+.domain|429/491|87%|162/274|59%
+.domain.service|219/234|94%|135/168|80%
+.domain.state|44/60|73%|18/26|69%
+.eval|190/224|85%|65/83|78%
+.gui|0/1555|0%|0/394|0%
+.infra|299/353|85%|94/144|65%
+.session|666/784|85%|395/560|71%
+TOTAL|4697/7310|64%|2020/3415|59%
+TOTAL without the JavaFX gui package|4697/5755|82%|2020/3021|67%
