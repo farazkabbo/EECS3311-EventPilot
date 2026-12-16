@@ -28,6 +28,9 @@ class KeywordIntentRouterTest {
         "When does the workshop start                                | FAQ",
         "Suggest some venues with a stage                            | RECOMMEND_VENUES",
         "Generate an agenda for the event                            | GENERATE_AGENDA",
+        "If there are conflicts, propose a corrected agenda that keeps all sessions within the event hours | MODIFY_PLAN",
+        "Export the current York AI Student Summit plan as a JSON document | EXPORT_PLAN",
+        "Check whether this change is possible and tell me what conflicts you find | CHECK_CONFLICTS",
         "Schedule the speakers                                       | SCHEDULE_SPEAKERS",
         "Check for conflicts                                         | CHECK_CONFLICTS",
         "Plan the budget                                             | PLAN_BUDGET",
@@ -58,7 +61,8 @@ class KeywordIntentRouterTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"yes | CONFIRM", "Yes, apply it. | CONFIRM", "go ahead | CONFIRM",
-        "no | REJECT", "never mind | REJECT", "cancel that | REJECT", "don't apply it | REJECT"})
+        "no | REJECT", "never mind | REJECT", "cancel that | REJECT", "don't apply it | REJECT",
+        "Apply the proposal if it is still valid, then show me the updated agenda. | CONFIRM"})
     void yesAndNoOnlyCountWhileSomethingIsWaiting(String message, Kind expected) {
         assertEquals(expected, router.route(message, WAITING).kind());
         assertEquals(expected == Kind.CONFIRM, KeywordIntentRouter.isApproval(message));

@@ -35,6 +35,7 @@ public record Intent(Kind kind, String argument, String eventRef, List<Integer> 
         SEND_INVITATIONS,   // F10 (needs confirmation)
         ADD_ATTENDEE,       // F02
         SHOW_EVENT,
+        EXPORT_PLAN,        // read-only JSON export of the plan (KUMA Case 09)
         LIST_EVENTS,
         SELECT_EVENT,
         LIFECYCLE,          // UC15

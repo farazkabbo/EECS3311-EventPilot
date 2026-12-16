@@ -351,6 +351,19 @@ public class EventPlannerFacade {
         return p;
     }
 
+    /**
+     * "Is this change possible?": the change is translated literally (never repaired by the model) and checked
+     * by the deterministic guardrails on a copy of the event. Returns a proposal whose warnings are the conflicts.
+     */
+    public PlanProposal checkChange(String eventId, String change) {
+        Event event = editable(eventId);
+        PlanProposal p = propose(new PlanModificationWorkflow(agent, event, change, true), eventId, "Check change");
+        agent.memory().remember(eventId, "organizer", "asked whether this is possible: " + change);
+        agent.memory().remember(eventId, "agent", "checked it: " + (p.warnings().isEmpty() ? "no conflicts"
+                : p.warnings().stream().map(Warning::message).collect(Collectors.joining("; "))));
+        return p;
+    }
+
     private PlanProposal propose(PlanningWorkflow<PlanProposal> workflow, String eventId, String what) {
         WorkflowResult<PlanProposal> result = workflow.execute();
         PlanProposal proposal = result.value();
@@ -546,12 +559,18 @@ public class EventPlannerFacade {
 
     /** Sends every drafted (or previously failed) invitation; one failure does not stop the rest. */
     public synchronized DeliveryReport sendInvitations(String eventId) {
+        return sendInvitations(eventId, null);
+    }
+
+    /** Sends only the invitations addressed to {@code onlyEmails} (null = all drafted invitations). */
+    public synchronized DeliveryReport sendInvitations(String eventId, java.util.Set<String> onlyEmails) {
         Event event = editable(eventId);
         event.ensureCanInvite();
         List<String> sent = new ArrayList<>();
         List<String> failed = new ArrayList<>();
         for (Invitation inv : event.invitations()) {
-            if (inv.status() == Invitation.Status.SENT) {
+            if (inv.status() == Invitation.Status.SENT || (onlyEmails != null && onlyEmails.stream()
+                    .noneMatch(e -> e.equalsIgnoreCase(inv.email())))) {
                 continue;
             }
             try {

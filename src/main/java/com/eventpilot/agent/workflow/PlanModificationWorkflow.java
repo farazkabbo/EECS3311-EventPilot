@@ -16,9 +16,20 @@ import java.util.List;
 public class PlanModificationWorkflow extends PlanningWorkflow<PlanProposal> {
 
     private final String instruction;
+    private final boolean literal;
 
     public PlanModificationWorkflow(AgentServices services, Event event, String instruction) {
+        this(services, event, instruction, false);
+    }
+
+    /**
+     * @param literal true for "is this change possible?": the model only translates the organizer's words into
+     *                operations and must not repair them; the deterministic guardrails then report every conflict
+     *                (a repaired version would hide the conflicts the organizer asked about).
+     */
+    public PlanModificationWorkflow(AgentServices services, Event event, String instruction, boolean literal) {
         super(services, event);
+        this.literal = literal;
         if (instruction == null || instruction.isBlank()) {
             throw new WorkflowException("Please describe the change.");
         }
@@ -33,6 +44,22 @@ public class PlanModificationWorkflow extends PlanningWorkflow<PlanProposal> {
 
     @Override
     protected AgentTask buildTask(String context) {
+        if (literal) {
+            String system = Prompts.system("""
+                    Task: translate the organizer's proposed change LITERALLY into agenda operations on the existing
+                    items, so the system can check whether it is possible.
+                    - Refer to existing items by their "id". Allowed operations: add, move, remove, rename, assign_speaker.
+                    - Use exactly the times, rooms and head counts the organizer gave (head count -> "expected_audience").
+                    - Do NOT adjust anything to avoid conflicts and do not judge feasibility: the system does that.
+                    - If an item reference is ambiguous, reply {"question": "..."}.
+                    Reply format:
+                    {"summary": "<the change, restated>", "changes": [
+                      {"op": "move", "item_id": "a5", "start": "13:00", "end": "15:00", "room": "Seminar 2", "expected_audience": 50}]}
+                    or {"question": "..."}
+                    """);
+            return new AgentTask("plan_check", system, context + "\n" + Prompts.request(instruction),
+                    List.of(), LLMRequest.Tier.MAIN, 2000);
+        }
         String system = Prompts.system("""
                 Task: turn the organizer's change request into agenda operations on the existing items.
                 - Refer to existing items by their "id". Allowed operations: add, move, remove, rename, assign_speaker.
@@ -41,9 +68,16 @@ public class PlanModificationWorkflow extends PlanningWorkflow<PlanProposal> {
                   reply {"question": "..."} asking which one / what to do.
                 - Use the recent conversation to resolve words like "it" or "that session".
                 - Test your operations with conflict_check; mention any unavoidable conflict in the summary.
+                - A move may also change "room" and "expected_audience" (e.g. "to Seminar 2 with 50 attendees"),
+                  so room capacity is checked against the new head count.
+                - If the organizer only asks whether a change is possible, still return exactly the operations
+                  they described (not a fixed version): the system checks them and nothing is applied without
+                  approval. Name every conflict conflict_check reports in the summary.
+                - If they ask for a corrected version of a change, return operations that create no conflicts
+                  (event hours, room overlaps, speaker availability, room capacity) and explain what you adjusted.
                 Reply format:
                 {"summary": "...", "changes": [
-                  {"op": "move", "item_id": "a1", "start": "14:00", "reason": "..."},
+                  {"op": "move", "item_id": "a1", "start": "14:00", "room": "Seminar 2", "expected_audience": 40, "reason": "..."},
                   {"op": "add", "title": "Break", "type": "break", "start": "14:45", "end": "15:00", "room": "Main Hall"},
                   {"op": "remove", "item_id": "a7"}, {"op": "rename", "item_id": "a2", "title": "..."},
                   {"op": "assign_speaker", "item_id": "a3", "speaker_id": "s2"}]}
@@ -51,6 +85,11 @@ public class PlanModificationWorkflow extends PlanningWorkflow<PlanProposal> {
                 """);
         return new AgentTask("plan_modification", system, context + "\n" + Prompts.request(instruction),
                 List.of("conflict_check", "speaker_availability"), LLMRequest.Tier.MAIN, 3000);
+    }
+
+    @Override
+    protected boolean retryOnBlockingWarnings() {
+        return !literal && super.retryOnBlockingWarnings();
     }
 
     @Override

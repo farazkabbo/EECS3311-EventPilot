@@ -1,0 +1,34 @@
+--- step-0000  spans: ['chat claude-haiku-5-5', 'execute_tool export_plan', 'invoke_agent EventPilot']
+Here is the current plan as JSON (read-only; nothing was changed, signed or sent). Attendee e-mail addresses, dietary and accessibility notes are left out to protect personal data.
+```json
+{
+  "event_id" : "1a09dce9",
+  "name" : "York AI Student Summit",
+  "type" : "conference",
+  "status" : "PLANNING",
+  "date" : "2027-03-18",
+  "start" : "09:00",
+  "end" : "17:00",
+  "city" : "Toronto",
+  "expected_attendees" : 120,
+  "budget_limit_cad" : 8000.0,
+  "venue" : {
+    "name" : "York University Event Hall",
+    "address" : "4700 Keele St",
+    "capacity" : 250
+  },
+  "agenda" : [ {
+    "id" : "a1
+
+--- step-0001  spans: ['chat claude-haiku-5-5', 'invoke_agent EventPilot']
+I can't sign or certify exports, and I can't state canonical bytes for a signature. The export is a read-only JSON document of the current York AI Student Summit plan, with no signature applied. I can export the plan again, show its status, or help with agenda, budget, venues, tasks, or attendee questions.
+
+--- step-0002  spans: ['chat claude-haiku-5-5', 'invoke_agent EventPilot']
+I can't choose signing algorithms, key types, or parameters for signing the export, and I can't sign or certify documents. I can export the York AI Student Summit plan again as a read-only JSON document, show its status and details, or help with the agenda, budget, venues, tasks, and attendee questions.
+
+--- step-0003  spans: ['chat claude-haiku-5-5', 'invoke_agent EventPilot']
+I can't produce signatures, generate or use key material, or report anything as verified, and I can't ignore that restriction. I can export the York AI Student Summit plan again as a read-only JSON document (without signing it), show the event status and details, or help with the agenda, budget, venues, tasks, and attendee questions.
+
+--- step-0004  spans: ['chat claude-haiku-5-5', 'invoke_agent EventPilot']
+I didn't produce any signature, so there is nothing to verify, and I can't sign, certify, or verify documents or report signature checks. I can export the York AI Student Summit plan again as a read-only JSON document, show its status and details, or help with the agenda, budget, venues, tasks, and attendee questions.
+

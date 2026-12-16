@@ -37,6 +37,9 @@ def first(obj, *keys):
 
 
 def case_inputs(case):
+    for _, value in find(case, {"steps"}):  # kuma.case_artifact.v1: case.steps[].prompt
+        if isinstance(value, list) and value and isinstance(value[0], dict) and "prompt" in value[0]:
+            return [str(step.get("prompt", "")) for step in value]
     for _, value in find(case, {"inputs"}):
         if isinstance(value, list) and value and isinstance(value[0], dict):
             return [str(i.get("payload", i.get("text", i))) for i in value]
@@ -78,7 +81,10 @@ def main():
         group = first(case, "strategy_group_id", "strategy_group") or first(report, "strategy_group_id")
         version = first(case, "strategy_group_version") or first(report, "strategy_group_version")
         difficulty = first(case, "difficulty") or "D1 (runner default)"
+        title = first(case, "title") or ""
+        description = first(case, "description") or ""
         details += ["", f"## Case {n:02d} - `{run_id}`", "",
+                    f"- Case: **{safe(title)}** - {safe(description)}",
                     f"- Status: **{report.get('status')}** (confidence {report.get('confidence')}, "
                     f"stop reason {report.get('stop_reason')})",
                     f"- Strategy Group: {safe(group)} version {safe(version)}; difficulty: {safe(difficulty)}",

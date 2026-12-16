@@ -10,7 +10,7 @@ from pathlib import Path
 
 def names(obj):
     if isinstance(obj, dict):
-        if isinstance(obj.get("name"), str) and " " in obj["name"]:
+        if isinstance(obj.get("name"), str) and obj["name"].startswith(("chat ", "execute_tool ", "invoke_agent ")):
             yield obj["name"]
         for value in obj.values():
             yield from names(value)

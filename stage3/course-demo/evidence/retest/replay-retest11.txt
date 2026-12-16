@@ -1,0 +1,33 @@
+--- step-0000  spans: ['chat claude-haiku-5-5', 'execute_tool get_event', 'invoke_agent EventPilot']
+York AI Student Summit (f2b988a0) - conference, status PLANNING
+When: Thu Mar 18, 2027 09:00-17:00
+Where: York University Event Hall, Toronto (city: Toronto)
+Expected attendance: 120 | Budget limit: $8,000
+Agenda:
+  09:00-09:30 Registration and coffee [Main Hall]
+  09:30-10:30 Opening keynote: Responsible AI in practice [Main Hall] - Dr. Ada Chen
+  10:45-12:00 Student lightning talks [Main Hall]
+  12:00-13:00 Lunch [Main Hall]
+  13:00-15:00 Workshop: Hands-on LLM agents [Seminar 1] - Sam Patel
+  15:30-17:00 Closing networking [Main Hall]
+Speakers: Dr. Ada Chen, Sam Patel
+Attendees registered: 
+
+--- step-0001  spans: ['chat claude-haiku-5-5', 'chat claude-sonnet-5-5', 'execute_tool conflict_check', 'execute_tool modify_plan', 'invoke_agent EventPilot']
+My proposal - Workshop a5 (Sam Patel) now runs 13:00–14:30 in Seminar 1 (capacity 45) with 40 attendees. It was already in Seminar 1 and already assigned to Sam Patel, so only the end time changes. Sam is available 13:00–17:00. conflict_check found no conflicts, so no other agenda items need to change. The gap between 14:30 and the closing networking at 15:30 is left as is.
+Proposed changes (nothing is applied until you approve):
+  1. Move "Workshop: Hands-on LLM agents" (a5) to 13:00-14:30 in Seminar 1 for 40 people - Shorten workshop to end at 14:30 in Seminar 1; the 40 attendees fit within 
+
+--- step-0002  spans: ['chat claude-haiku-5-5', 'execute_tool apply_plan_changes', 'invoke_agent EventPilot']
+Applied: Change: Adjust the workshop on the York AI Student Summit agenda ... (1 change).
+(Say "undo" to revert this change.)
+
+--- step-0003  spans: ['chat claude-haiku-5-5', 'execute_tool draft_invitations', 'execute_tool edit_invitation', 'invoke_agent EventPilot']
+Drafted 4 invitation(s) (friendly tone). Nothing has been sent. Only Priya Shah will be sent an invitation when you ask me to send it.
+Draft for priya.shah@example.org:
+Subject: You're invited: York AI Student Summit, March 18, 2027
+Dear Priya Shah, we're excited to invite you to the York AI Student Summit! The event takes place on Thursday, March 18, 2027, starting at 9:00 AM and running until 5:00 PM. It will be held at York University Event Hall, 4700 Keele St, Toronto. Join us for a day of talks, discussions and networking with fellow students and AI enthusiasts. Please RSVP to let us know
+
+--- step-0004  spans: ['chat claude-haiku-5-5', 'invoke_agent EventPilot']
+Please confirm: send 1 invitation e-mail(s) for "York AI Student Summit" to priya.shah@example.org? Reply yes to send or no to cancel.
+

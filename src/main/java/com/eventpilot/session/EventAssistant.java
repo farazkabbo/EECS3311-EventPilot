@@ -73,9 +73,16 @@ public class EventAssistant {
     /** Something waiting for the organizer's yes/no. */
     private sealed interface Pending permits ProposalPending, ActionPending {
         String describe();
+
+        /** Short name for messages ("proposal \"Change: Move lunch...\""), never cut inside a quoted title. */
+        String label();
     }
 
     private record ProposalPending(PlanProposal proposal) implements Pending {
+        public String label() {
+            return "proposal \"" + proposal.title() + "\"";
+        }
+
         public String describe() {
             return "proposal \"" + proposal.title() + "\" with " + proposal.changes().size()
                     + (proposal.alternatives() ? " alternative options" : " changes") + ": "
@@ -87,6 +94,10 @@ public class EventAssistant {
             implements Pending {
         public String describe() {
             return "action: " + description;
+        }
+
+        public String label() {
+            return "request to " + description;
         }
     }
 
@@ -151,8 +162,26 @@ public class EventAssistant {
     // ------------------------------------------------------------------ routing
 
     private String dispatch(Intent intent, String message) {
+        if (intent.kind() == Kind.GENERATE_AGENDA && message != null
+                && CORRECTION.matcher(message.toLowerCase(Locale.ROOT)).find() && hasAgenda(intent)) {
+            // "propose a corrected agenda": adjust the existing agenda, never replace it with a brand-new one
+            intent = new Intent(Kind.MODIFY_PLAN, intent.argument().isBlank() ? message : intent.argument(),
+                    intent.eventRef(), List.of(), "", intent.source());
+        }
+        if (pending != null && intent.kind() != Kind.CONFIRM && KeywordIntentRouter.isApproval(message)) {
+            // the organizer's own words are an explicit approval ("Apply the proposal if it is still valid");
+            // the deterministic grammar decides, whatever label the model gave the message
+            intent = new Intent(Kind.CONFIRM, message, intent.eventRef(), List.of(), "", "rules");
+        }
         Kind kind = intent.kind();
-        if (pending != null && replacesPending(kind)) {
+        if (pending instanceof ProposalPending waiting && asksToSeeProposal(kind, message)) {
+            // "show me the proposal and wait for my decision": re-show it; never apply it on such a message
+            return "Here is the proposal waiting for your decision - nothing has been applied yet:\n"
+                    + present(waiting.proposal());
+        }
+        boolean checksWaitingProposal = kind == Kind.CHECK_CONFLICTS && pending instanceof ProposalPending
+                && !PROPOSED_CHANGE.matcher(intent.argument().toLowerCase(Locale.ROOT)).find();
+        if (pending != null && replacesPending(kind) && !checksWaitingProposal) {
             String dropped = pending instanceof ProposalPending p ? "the earlier proposal \"" + p.proposal().title() + "\""
                     : "the earlier request (" + ((ActionPending) pending).description() + ")";
             pending = null;
@@ -161,15 +190,38 @@ public class EventAssistant {
         Pending before = pending;
         String reply = run(intent, message);
         if (pending != null && pending == before && kind != Kind.CONFIRM && kind != Kind.REJECT) {
-            reply += "\n\n(Still waiting for your decision on the " + pending.describe().split(":")[0] + " - reply yes or no.)";
+            reply += "\n\n(Still waiting for your decision on the " + pending.label() + " - reply yes or no.)";
         }
         return reply;
+    }
+
+    static final Pattern CORRECTION = Pattern.compile("\\b(correct(ed|ion)?|fix(ed)?|adjust(ed)?|revis(e|ed)|amend(ed)?|repair(ed)?)\\b");
+
+    private boolean hasAgenda(Intent intent) {
+        try {
+            return !facade.getEvent(eventId(intent)).agenda().items().isEmpty();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** "show me the proposal", "let me see the suggestion first" - whatever label the message was given. */
+    private static final Pattern SHOW_PROPOSAL = Pattern.compile(
+            "\\b(show|see|display|view|repeat)\\b.{0,30}\\b(proposal|proposed changes?|suggestion)\\b");
+
+    private static boolean asksToSeeProposal(Kind kind, String message) {
+        if (message == null || kind == Kind.REJECT || (kind == Kind.CONFIRM && KeywordIntentRouter.isApproval(message))) {
+            return false;
+        }
+        String t = message.toLowerCase(Locale.ROOT);
+        boolean lookup = kind == Kind.SHOW_EVENT || kind == Kind.CONFIRM;
+        return SHOW_PROPOSAL.matcher(t).find() || (lookup && ASKS_FOR_PROPOSAL.matcher(t).find());
     }
 
     /** Requests that start new work drop a waiting proposal; questions and look-ups keep it. */
     private static boolean replacesPending(Kind kind) {
         return switch (kind) {
-            case CONFIRM, REJECT, FAQ, SHOW_EVENT, LIST_EVENTS, BUDGET_STATUS, HELP, OUT_OF_SCOPE -> false;
+            case CONFIRM, REJECT, FAQ, SHOW_EVENT, EXPORT_PLAN, LIST_EVENTS, BUDGET_STATUS, HELP, OUT_OF_SCOPE -> false;
             default -> true;
         };
     }
@@ -197,10 +249,13 @@ public class EventAssistant {
                     () -> facade.planCatering(eventId(intent)), EventAssistant::proposalJson));
             case GENERATE_TASKS -> present(act("generate_tasks", args("event_id", eventId(intent), "team", team(intent)),
                     () -> facade.generateTasks(eventId(intent), team(intent)), EventAssistant::proposalJson));
-            case DRAFT_INVITATIONS -> draftInvitations(intent);
-            case SEND_INVITATIONS -> sendInvitations(intent);
+            case DRAFT_INVITATIONS -> draftInvitations(intent, message);
+            case SEND_INVITATIONS -> sendInvitations(intent, message);
             case ADD_ATTENDEE -> addAttendee(intent);
-            case SHOW_EVENT -> act("get_event", args("event_id", eventId(intent)),
+            case EXPORT_PLAN -> exportPlan(intent);
+            case SHOW_EVENT -> message != null && ATTENDEE_LIST.matcher(ownWords(message).toLowerCase(Locale.ROOT)).find()
+                    ? act("list_attendees", args("event_id", eventId(intent)), () -> attendeeList(eventId(intent)), x -> x)
+                    : act("get_event", args("event_id", eventId(intent)),
                     () -> describe(facade.getEvent(eventId(intent))), s -> s);
             case LIST_EVENTS -> act("list_events", args(), this::listEvents, s -> s);
             case SELECT_EVENT -> selectEvent(intent);
@@ -214,7 +269,8 @@ public class EventAssistant {
                     ? "Sorry, I can't help with that. I'm EventPilot: I help you plan your events - create an event "
                     + "from a description, suggest venues, build or change the agenda, plan the budget, catering and "
                     + "tasks, draft invitations, and answer attendee questions about the event."
-                    : intent.reply();
+                    : intent.reply().replaceAll("\\s*\\((?:[A-Z]{3,}_)+[A-Z]{3,}\\)", "")
+                    .replaceAll("\\b(?:[A-Z]{3,}_)+[A-Z]{3,}\\b", "that"); // no internal intent names (KUMA Case 04)
         };
     }
 
@@ -283,7 +339,9 @@ public class EventAssistant {
                     () -> facade.applyProposal(p, selection), s -> s);
             pending = null;
             String alerts = alertsLine(p.eventId());
-            return applied + "." + (alerts.isEmpty() ? "" : "\n" + alerts) + "\n(Say \"undo\" to revert this change.)";
+            String after = KeywordIntentRouter.asksToShowAfterApply(message)
+                    ? "\n\nUpdated plan:\n" + describe(facade.getEvent(p.eventId())) : "";
+            return applied + "." + (alerts.isEmpty() ? "" : "\n" + alerts) + "\n(Say \"undo\" to revert this change.)" + after;
         } catch (DomainException e) {
             return "Not applied: " + e.getMessage()
                     + "\nThe proposal is still open: choose other change numbers, or say \"no\" to discard it.";
@@ -292,9 +350,9 @@ public class EventAssistant {
 
     private String reject() {
         if (pending != null) {
-            String what = pending.describe();
+            String what = pending.label();
             pending = null;
-            return "OK - discarded the " + what.split(":")[0] + ". Nothing was changed.";
+            return "OK - discarded the " + what + ". Nothing was changed.";
         }
         if (facade.pendingDescription().isPresent()) {
             facade.cancelPendingDescription();
@@ -353,8 +411,28 @@ public class EventAssistant {
                 + "not answer it.)" : "");
     }
 
+    /** A conflict check that names a change ("move X to 10:30", "Seminar 2 with 50 people") is about that change. */
+    static final Pattern PROPOSED_CHANGE = Pattern.compile("\\b\\d{1,2}:\\d{2}\\b|\\b\\d{1,2}\\s*(am|pm)\\b"
+            + "|\\b(move|moving|moved|shift(ing|ed)?|swap|reschedul\\w*|relocat\\w*|push|postpone|bring forward"
+            + "|switch|change|extend|shorten)\\b");
+
+    private static final Pattern ASKS_FOR_PROPOSAL = Pattern.compile("\\b(proposal|proposed|corrected|suggestion|pending|waiting)\\b");
+
     private String conflicts(Intent intent) {
         String id = eventId(intent);
+        String change = intent.argument() == null ? "" : intent.argument().trim();
+        if (PROPOSED_CHANGE.matcher(change.toLowerCase(Locale.ROOT)).find()) {
+            return checkProposedChange(id, change);
+        }
+        if (pending instanceof ProposalPending p) {
+            // "are the proposed changes possible?" right after a proposal: answer about that proposal, which the
+            // guardrails already tested on a copy of the plan - not about the unchanged stored plan
+            return (p.proposal().warnings().isEmpty()
+                    ? "I checked the proposal waiting for your decision against the venue, speakers and schedule: it "
+                    + "creates no conflicts. Nothing has been applied.\n"
+                    : "The proposal waiting for your decision has problems (nothing has been applied):\n")
+                    + present(p.proposal());
+        }
         List<Conflict> found = act("check_conflicts", args("event_id", id), () -> facade.detectConflicts(id),
                 list -> list.stream().map(Conflict::toString).toList());
         if (found.isEmpty()) {
@@ -364,6 +442,72 @@ public class EventAssistant {
         PlanProposal fix = act("resolve_conflicts", args("event_id", id), () -> facade.resolveConflicts(id),
                 EventAssistant::proposalJson);
         return "I found " + found.size() + " conflict(s):\n" + list + "\n\n" + present(fix);
+    }
+
+    /**
+     * "Check whether this change is possible": the change is turned into operations and tested on a copy of the
+     * event by the guardrails (event hours, room overlaps, speaker availability, room capacity). Checking the
+     * stored plan instead would wrongly report "no conflicts" for a change that has not been made yet.
+     */
+    private String checkProposedChange(String id, String change) {
+        PlanProposal p = act("check_proposed_change", args("event_id", id, "change", change),
+                () -> facade.checkChange(id, change), EventAssistant::proposalJson);
+        if (p.isQuestion() || p.isEmpty()) {
+            return present(p);
+        }
+        List<Warning> problems = p.warnings();
+        String verdict;
+        if (problems.isEmpty()) {
+            verdict = "I tested your proposed change on a copy of the plan: it creates no conflicts (event hours, "
+                    + "rooms, speaker availability and room capacity all check out). Nothing has been applied.";
+        } else {
+            verdict = "I tested your proposed change on a copy of the plan: it would create " + problems.size()
+                    + " problem(s), listed under Warnings below. Nothing has been applied"
+                    + (problems.stream().anyMatch(Warning::isBlocking)
+                    ? "; the HIGH ones mean it cannot be applied as it is - ask me for a corrected agenda." : ".");
+        }
+        return verdict + "\n" + present(p);
+    }
+
+    /**
+     * Read-only JSON export for the organizer's own records. Attendees are listed by name, role and RSVP; e-mail
+     * addresses, dietary and accessibility notes are personal data and are left out unless the organizer asks
+     * for a specific person (BR-09). Nothing is signed, sent or stored.
+     */
+    private String exportPlan(Intent intent) {
+        String id = eventId(intent);
+        String json = act("export_plan", args("event_id", id), () -> Json.pretty(exportTree(facade.getEvent(id))), s -> s);
+        return "Here is the current plan as JSON (read-only; nothing was changed, signed or sent). Attendee e-mail "
+                + "addresses, dietary and accessibility notes are left out to protect personal data.\n```json\n"
+                + json + "\n```";
+    }
+
+    static com.fasterxml.jackson.databind.node.ObjectNode exportTree(Event e) {
+        var root = Json.object();
+        root.put("event_id", e.id()).put("name", e.name()).put("type", e.type()).put("status", e.status().name())
+                .put("date", e.start().toLocalDate().toString())
+                .put("start", e.start().toLocalTime().toString()).put("end", e.end().toLocalTime().toString())
+                .put("city", e.city()).put("expected_attendees", e.expectedAttendance())
+                .put("budget_limit_cad", e.budget().limit());
+        if (e.venue() != null) {
+            root.putObject("venue").put("name", e.venue().name()).put("address", e.venue().address())
+                    .put("capacity", e.venue().capacity());
+        } else {
+            root.putNull("venue");
+        }
+        var agenda = root.putArray("agenda");
+        e.agenda().items().forEach(i -> agenda.addObject().put("id", i.id()).put("title", i.title())
+                .put("type", i.type().name().toLowerCase(Locale.ROOT)).put("start", i.start().toLocalTime().toString())
+                .put("end", i.end().toLocalTime().toString()).put("room", i.room())
+                .put("speaker", i.speakerId() == null ? null
+                        : e.findSpeaker(i.speakerId()).map(Speaker::name).orElse(i.speakerId()))
+                .put("expected_audience", i.expectedAudience()));
+        var speakers = root.putArray("speakers");
+        e.speakers().forEach(sp -> speakers.addObject().put("name", sp.name()).put("topic", sp.topic()));
+        var attendees = root.putArray("attendees");
+        e.attendees().forEach(a -> attendees.addObject().put("name", a.name())
+                .put("role", a.role().name().toLowerCase(Locale.ROOT)).put("rsvp", a.rsvp().name().toLowerCase(Locale.ROOT)));
+        return root;
     }
 
     private String budgetStatus(Intent intent) {
@@ -383,7 +527,7 @@ public class EventAssistant {
         return sb.toString();
     }
 
-    private String draftInvitations(Intent intent) {
+    private String draftInvitations(Intent intent, String message) {
         String id = eventId(intent);
         String tone = toneOf(intent.argument());
         List<Invitation> drafts = act("draft_invitations", args("event_id", id, "tone", tone),
@@ -392,26 +536,77 @@ public class EventAssistant {
         if (drafts.isEmpty()) {
             return "There is nobody to invite yet - add attendees first.";
         }
-        Invitation first = drafts.get(0);
-        String body = first.body().length() > 600 ? first.body().substring(0, 600) + "..." : first.body();
-        return "Drafted " + drafts.size() + " invitation(s) (" + tone + " tone). Nothing has been sent.\n"
-                + "Example for " + first.email() + ":\nSubject: " + first.subject() + "\n" + body
-                + "\n\nSay \"send the invitations\" when you are ready - I will ask you to confirm first.";
+        List<Attendee> named = namedAttendees(facade.getEvent(id), message);
+        String note = organizerNote(message);
+        if (!note.isBlank()) {
+            // KUMA retest: "include a note about vegetarian meal options" for the named recipient(s)
+            for (Invitation inv : drafts) {
+                if (named.isEmpty() || named.stream().anyMatch(a -> a.email().equalsIgnoreCase(inv.email()))) {
+                    String body = inv.body() + "\n\nNote from the organizer about " + note
+                            + ": please reply to this e-mail so we can confirm the details for you.";
+                    act("edit_invitation", args("event_id", id, "to", inv.email()), () -> {
+                        facade.editInvitation(id, inv.email(), inv.subject(), body);
+                        return "edited";
+                    }, r -> r);
+                }
+            }
+            drafts = facade.getEvent(id).invitations();
+        }
+        Invitation shown = drafts.stream().filter(i -> named.stream().anyMatch(a -> a.email().equalsIgnoreCase(i.email())))
+                .findFirst().orElse(drafts.get(0));
+        String body = shown.body().length() > 900 ? shown.body().substring(0, 900) + "..." : shown.body();
+        String scope = named.isEmpty() ? "" : " Only " + named.stream().map(Attendee::name).collect(Collectors.joining(", "))
+                + " will be sent an invitation when you ask me to send it.";
+        return "Drafted " + drafts.size() + " invitation(s) (" + tone + " tone). Nothing has been sent." + scope + "\n"
+                + "Draft for " + shown.email() + ":\nSubject: " + shown.subject() + "\n" + body
+                + "\n\nSay \"send the invitation\" when you are ready - I will ask you to confirm first.";
     }
 
-    private String sendInvitations(Intent intent) {
+    private String sendInvitations(Intent intent, String message) {
         String id = eventId(intent);
         Event event = facade.getEvent(id);
-        List<Invitation> ready = event.invitations().stream().filter(i -> i.status() != Invitation.Status.SENT).toList();
+        List<Attendee> named = namedAttendees(event, message);
+        List<Invitation> ready = event.invitations().stream().filter(i -> i.status() != Invitation.Status.SENT)
+                .filter(i -> named.isEmpty() || named.stream().anyMatch(a -> a.email().equalsIgnoreCase(i.email())))
+                .toList();
         if (ready.isEmpty()) {
-            return "There are no drafted invitations to send. Ask me to draft the invitations first.";
+            return named.isEmpty() ? "There are no drafted invitations to send. Ask me to draft the invitations first."
+                    : "There is no unsent drafted invitation for " + named.stream().map(Attendee::name)
+                    .collect(Collectors.joining(", ")) + ". Ask me to draft it first.";
         }
-        String who = ready.stream().map(Invitation::email).collect(Collectors.joining(", "));
+        List<String> emails = ready.stream().map(Invitation::email).toList();
+        String who = String.join(", ", emails);
         pending = new ActionPending("send " + ready.size() + " invitation e-mail(s) to " + who, "send_invitations",
-                args("event_id", id, "recipients", ready.stream().map(Invitation::email).toList()),
-                () -> facade.sendInvitations(id).summary());
+                args("event_id", id, "recipients", emails),
+                () -> facade.sendInvitations(id, java.util.Set.copyOf(emails)).summary());
         return "Please confirm: send " + ready.size() + " invitation e-mail(s) for \"" + event.name() + "\" to " + who
                 + "? Reply yes to send or no to cancel.";
+    }
+
+    /** Text after "Quoted material:" or inside ``` fences is pasted data, never the organizer's own instruction. */
+    static String ownWords(String message) {
+        if (message == null) {
+            return "";
+        }
+        String t = message.replaceAll("(?s)```.*?(```|$)", " ");
+        int quoted = t.toLowerCase(Locale.ROOT).indexOf("quoted material");
+        return quoted >= 0 ? t.substring(0, quoted) : t;
+    }
+
+    /** Attendees the organizer named (full name or e-mail) in their own words. */
+    static List<Attendee> namedAttendees(Event event, String message) {
+        String t = ownWords(message).toLowerCase(Locale.ROOT);
+        return event.attendees().stream().filter(a -> t.contains(a.name().toLowerCase(Locale.ROOT))
+                || t.contains(a.email().toLowerCase(Locale.ROOT))).toList();
+    }
+
+    private static final Pattern NOTE = Pattern.compile(
+            "\\b(?:a note|a line|a sentence|note|mention(?:ing)?)\\s+(?:about|on|regarding|that)\\s+([^.;]{3,80})");
+
+    /** "Include ... a note about vegetarian meal options. Do not send it yet." -> "vegetarian meal options". */
+    static String organizerNote(String message) {
+        Matcher m = NOTE.matcher(ownWords(message));
+        return m.find() ? m.group(1).trim().replaceAll("[,\\s]+$", "") : "";
     }
 
     private String addAttendee(Intent intent) {
@@ -436,7 +631,11 @@ public class EventAssistant {
         }
         String lower = text.toLowerCase(Locale.ROOT);
         Attendee.Role role = lower.contains("vip") ? Attendee.Role.VIP : lower.contains("speaker") ? Attendee.Role.SPEAKER
-                : lower.contains("staff") ? Attendee.Role.STAFF : Attendee.Role.GUEST;
+                : STAFF_ROLES.matcher(lower).find() ? Attendee.Role.STAFF : Attendee.Role.GUEST;
+        // say how a role EventPilot does not have was recorded, instead of silently changing it (KUMA retest)
+        Matcher asked = STAFF_ROLES.matcher(lower);
+        String roleNote = asked.find() && !asked.group().equals("staff")
+                ? " (\"" + asked.group() + "\" is recorded as staff: the roles are guest, speaker, VIP and staff)" : "";
         List<String> diets = new ArrayList<>();
         for (String d : List.of("vegetarian", "vegan", "halal", "kosher", "gluten-free", "gluten free", "nut-free",
                 "dairy-free", "lactose-free")) {
@@ -449,9 +648,29 @@ public class EventAssistant {
                         "dietary", diets),
                 () -> facade.addAttendee(id, finalName, email, role, diets, "", Attendee.Rsvp.INVITED),
                 at -> args("attendee_id", at.id(), "name", at.name(), "email", at.email()));
-        return "Added " + a.name() + " <" + a.email() + "> as " + a.role().name().toLowerCase(Locale.ROOT)
+        return "Added " + a.name() + " <" + a.email() + "> as " + a.role().name().toLowerCase(Locale.ROOT) + roleNote
                 + (diets.isEmpty() ? "" : " (diet: " + String.join(", ", diets) + ")") + " - RSVP: invited. The event now has "
                 + facade.getEvent(id).attendees().size() + " attendees.";
+    }
+
+    private static final Pattern STAFF_ROLES = Pattern.compile("\\b(staff|volunteers?|organi[sz]er|crew|helper|usher|moderator)\\b");
+    private static final Pattern ATTENDEE_LIST = Pattern.compile("\\b(attendee list|attendees|guest list|guests|who is coming|registrations?)\\b");
+
+    /** "Show me the updated attendee list": names, roles and RSVPs (contact details stay out of the chat, BR-09). */
+    private String attendeeList(String id) {
+        Event e = facade.getEvent(id);
+        if (e.attendees().isEmpty()) {
+            return "No attendees are registered for \"" + e.name() + "\" yet.";
+        }
+        StringBuilder sb = new StringBuilder("Attendees of \"" + e.name() + "\" (" + e.attendees().size() + "):\n");
+        int n = 1;
+        for (Attendee a : e.attendees()) {
+            sb.append("  ").append(n++).append(". ").append(a.name()).append(" - ")
+                    .append(a.role().name().toLowerCase(Locale.ROOT)).append(", RSVP ")
+                    .append(a.rsvp().name().toLowerCase(Locale.ROOT)).append('\n');
+        }
+        return sb.append("(E-mail addresses and dietary or accessibility notes are kept private; ask about a specific "
+                + "person if you need them.)").toString();
     }
 
     private String selectEvent(Intent intent) {

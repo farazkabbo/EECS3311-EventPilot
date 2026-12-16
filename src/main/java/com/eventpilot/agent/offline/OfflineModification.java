@@ -26,7 +26,8 @@ class OfflineModification {
     private static final Pattern SPLIT = Pattern.compile(
             "(?i)\\s*(?:,|;|\\.|\\band then\\b|\\bthen\\b|\\band\\b)\\s*(?=(?:move|shift|push|reschedule|put|add|insert|remove|delete|cancel|drop|rename|assign|give)\\b)");
     private static final Pattern MOVE = Pattern.compile(
-            "(?i)^(?:move|shift|push|reschedule|put)\\s+(?:the\\s+)?(.+?)\\s+(?:to|at)\\s+" + TIME + "(?:\\s+in\\s+(?:the\\s+)?(.+))?$");
+            "(?i)^(?:move|shift|push|reschedule|put)\\s+(?:the\\s+)?(.+?)\\s+(?:to|at)\\s+" + TIME
+                    + "(?:\\s+in\\s+(?:the\\s+)?(.+?))?(?:\\s+(?:with|for)\\s+(\\d+)\\s+(?:people|attendees|guests|participants))?$");
     private static final Pattern ADD = Pattern.compile(
             "(?i)^(?:add|insert)\\s+(?:a\\s+|an\\s+)?(?:(\\d+)[- ]?(?:minute|min)s?\\s+)?(coffee break|break|lunch|networking|session|talk|workshop|panel)"
                     + "(?:\\s+(?:called|named|titled|on)\\s+\"?([^\"]+?)\"?)?(?:\\s+(after|before)\\s+(?:the\\s+)?(.+)|\\s+at\\s+" + TIME + ")?$");
@@ -43,7 +44,7 @@ class OfflineModification {
 
     String modify(OfflinePlanner.Turn turn) {
         AgendaModel m = new AgendaModel(turn.context());
-        String instruction = turn.userRequest().trim().replaceAll("[.!]+$", "");
+        String instruction = normalize(turn.userRequest());
         ArrayNode changes = Json.array();
         List<String> done = new ArrayList<>();
         AgendaModel.Item last = null;
@@ -69,6 +70,9 @@ class OfflineModification {
                     if (mv.group(3) != null) {
                         item.room = mv.group(3).trim();
                         op.put("room", item.room);
+                    }
+                    if (mv.group(4) != null) {
+                        op.put("expected_audience", Integer.parseInt(mv.group(4)));
                     }
                     changes.add(op.put("reason", "requested move"));
                     done.add("moved \"" + item.title + "\" to " + item.start.format(HM));
@@ -128,6 +132,18 @@ class OfflineModification {
         out.put("summary", done.isEmpty() ? "Nothing to change." : OfflineExtraction.capitalize(String.join("; ", done)) + ".");
         out.set("changes", changes);
         return Json.write(out);
+    }
+
+    /** "Check whether moving X to 11:45 creates any conflicts" -> "move X to 11:45". */
+    static String normalize(String request) {
+        return request.trim().replaceAll("[.!?]+$", "")
+                .replaceFirst("(?i)^check whether this proposed change is possible;[^:]*:\\s*", "")
+                .replaceFirst("(?i)^(?:please\\s+)?(?:check|see|tell me)\\s+(?:whether|if)\\s+", "")
+                .replaceFirst("(?i)^(?:i'?m thinking (?:about|of)|what if (?:i|we)|can (?:i|we)|could (?:i|we)|is it possible to)\\s+", "")
+                .replaceAll("(?i)\\bmoving\\b", "move").replaceAll("(?i)\\bshifting\\b", "shift")
+                .replaceFirst("(?i)\\s+(?:creates?|causes?|would create)\\s+(?:any\\s+)?conflicts?$", "")
+                .replaceFirst("(?i)\\s+(?:is possible|works|is ok)$", "")
+                .replaceAll("[.!?]+$", "");
     }
 
     private static AgendaModel.Item find(AgendaModel m, String phrase, AgendaModel.Item last) {

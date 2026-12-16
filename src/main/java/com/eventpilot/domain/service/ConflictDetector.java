@@ -45,6 +45,7 @@ public class ConflictDetector {
                             "\"" + a.title() + "\" and \"" + b.title() + "\" overlap in " + a.room(),
                             List.of(a.id(), b.id())));
                 }
+                audienceMissesMeal(a, b).ifPresent(conflicts::add);
                 if (a.speakerId() != null && a.speakerId().equals(b.speakerId())) {
                     String speaker = event.findSpeaker(a.speakerId()).map(Speaker::name).orElse(a.speakerId());
                     conflicts.add(new Conflict(Type.SPEAKER_DOUBLE_BOOKED, Severity.HIGH,
@@ -54,6 +55,26 @@ public class ConflictDetector {
             }
         }
         return conflicts;
+    }
+
+    /**
+     * A session that overlaps a meal in another room means its audience misses part of that meal
+     * (e.g. lunch extended to 13:15 while the workshop still starts at 13:00). Not blocking, but reported.
+     */
+    private static Optional<Conflict> audienceMissesMeal(AgendaItem a, AgendaItem b) {
+        AgendaItem meal = a.type().isMealOrBreak() ? a : b.type().isMealOrBreak() ? b : null;
+        AgendaItem session = meal == a ? b : a;
+        if (meal == null || session.type().isMealOrBreak() || session.expectedAudience() <= 0
+                || (meal.room() != null && meal.room().equalsIgnoreCase(session.room() == null ? "" : session.room()))) {
+            return Optional.empty(); // same room is already a ROOM_OVERLAP
+        }
+        long minutes = java.time.Duration.between(
+                meal.start().isAfter(session.start()) ? meal.start() : session.start(),
+                meal.end().isBefore(session.end()) ? meal.end() : session.end()).toMinutes();
+        return Optional.of(new Conflict(Type.AUDIENCE_OVERLAP, Severity.MEDIUM,
+                "\"" + session.title() + "\" (" + session.window() + ") overlaps \"" + meal.title() + "\" ("
+                        + meal.window() + ") by " + minutes + " min, so its " + session.expectedAudience()
+                        + " attendees miss part of it", List.of(session.id(), meal.id())));
     }
 
     public boolean hasBlocking(Event event) {

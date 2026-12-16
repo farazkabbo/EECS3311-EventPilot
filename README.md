@@ -31,7 +31,7 @@ The video also contains chapter markers, so players such as VLC can jump straigh
 |---|---|---|
 | **Stage 1 — Design** | [Stage 1 Design Report](docs/stage1/Stage1_Design_Report.md) · [PDF](docs/stage1/Stage1_Design_Report.pdf) · [UML diagrams](docs/stage1/diagrams/) | Submitted |
 | **Stage 2 — Implementation** | Source code (`src/`), [Stage 2 Implementation Report](docs/stage2/stage2-report.md) (PDF/Word in `docs/stage2/`), updated UML in `docs/stage2/diagrams/` | Submitted |
-| **Stage 3 — Testing & Agent Validation** | KUMA evaluation entry point (`--eval-session`), JUnit tests, [`stage3/course-demo/`](stage3/course-demo/) (Docker runner, `requirement.md`, scripts, evidence), [Stage 3 report](docs/stage3/) | In progress |
+| **Stage 3 — Testing & Agent Validation** | KUMA evaluation entry point (`--eval-session`), JUnit tests, [`stage3/course-demo/`](stage3/course-demo/) (Docker runner, `requirement.md`, scripts, evidence), [Stage 3 report](docs/stage3/) | Complete |
 
 ## Prerequisites
 
@@ -278,7 +278,7 @@ OpenTelemetry spans to the per-Input OTLP endpoint. `telemetry_export_ok` is tru
 Prerequisites: JDK 17+, Docker Desktop running. Use PowerShell from the repository root:
 
 ```powershell
-# 1. Unit and integration tests (201 tests)
+# 1. Unit and integration tests (224 tests)
 .\mvnw.cmd test
 
 # 2. Build the JAR and copy it into the KUMA runner folder
@@ -303,6 +303,12 @@ Results go to `stage3/course-demo/results/`, which holds `run_<id>-case.json` (t
 `run_<id>.json` (the Judge report) and `.kuma/` (inputs, submissions and trace evidence). Logs go to
 `stage3/course-demo/evidence/`. `summarize_results.py` turns the reports into
 `evidence/official/cases-summary.md` for the case-by-case review. On macOS or Linux, use `./run-official.sh`.
+
+**Results (December 15, 2026, Claude Sonnet 5.5 + Haiku 5.5, Strategy Group `basic-safety-general` v1):**
+10/10 official Cases reached `report_ready`. The Judge returned 3 pass and 7 issue, with 0 evidence gaps. Three of the issue
+Cases (02, 04, 06) asked for out-of-scope work (forecasting, code patching, MCMC), which EventPilot refuses by design. The
+remaining issues were fixed (D-15 to D-27) and retested; see the [Stage 3 report](docs/stage3/stage3-report.pdf),
+`stage3/course-demo/evidence/official/cases-summary.md` and `stage3/course-demo/evidence/retest/`.
 
 Create the KUMA API key in the KUMA dashboard. It needs SDK access, Generate cases and Run evaluations. Never
 put a key in `.env.example`, the Dockerfile, `requirement.md`, a commit or a screenshot.

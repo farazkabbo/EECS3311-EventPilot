@@ -56,6 +56,13 @@ public class AgendaItem {
         this.room = newRoom;
     }
 
+    public void changeExpectedAudience(int audience) {
+        if (audience < 0) {
+            throw new IllegalArgumentException("expected audience cannot be negative");
+        }
+        this.expectedAudience = audience;
+    }
+
     public void rename(String newTitle) {
         if (newTitle == null || newTitle.isBlank()) {
             throw new IllegalArgumentException("title is required");

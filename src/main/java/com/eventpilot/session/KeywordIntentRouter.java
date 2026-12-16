@@ -132,6 +132,9 @@ public class KeywordIntentRouter {
                 + "look(ing)? for|best|which venue|need a|alternatives?|shortlist)\\b.*")) {
             return Intent.of(Kind.RECOMMEND_VENUES, raw);
         }
+        if (t.matches(".*\\b(correct(ed|ion)?|adjusted|revised?)\\b.*\\b(agenda|schedule|plan|programme|program)\\b.*")) {
+            return Intent.of(Kind.MODIFY_PLAN, raw); // adjust the existing agenda, do not generate a new one
+        }
         if (t.matches(".*\\b(generate|create|draft|build|make|plan|propose|prepare|design|put together)\\b.*"
                 + "\\b(agenda|schedule|programme|program|timetable|run ?of ?show)\\b.*")) {
             return Intent.of(Kind.GENERATE_AGENDA, raw);
@@ -154,6 +157,9 @@ public class KeywordIntentRouter {
         }
         if (t.matches(".*\\b(tasks?|checklist|to-?dos?|action items|work ?breakdown)\\b.*") && !question) {
             return Intent.of(Kind.GENERATE_TASKS, raw);
+        }
+        if (t.matches(".*\\bexport\\b.*\\b(plan|event|agenda|summit|json)\\b.*") || t.matches(".*\\b(as|in|to) json\\b.*")) {
+            return Intent.of(Kind.EXPORT_PLAN, raw);
         }
         if (t.matches(".*\\b(show|summari[sz]e|summary|status|details|overview)\\b.*")
                 || t.matches(".*\\b(tell me about|what'?s|what is) (the |my |our )?(plan|event|agenda|current plan)\\b.*")) {
@@ -182,6 +188,20 @@ public class KeywordIntentRouter {
     private static final Pattern HEDGE = Pattern.compile(
             "\\b(no|not|nope|don'?t|never|but|wait|hold|instead|except|unless|later|maybe|reject|discard)\\b");
 
+    /**
+     * Phrases that may follow an explicit approval without making it ambiguous: "apply the proposal if it is still
+     * valid, then show me the updated agenda" (KUMA Case 07). Validity is re-checked when the proposal is applied.
+     */
+    private static final Pattern BENIGN_APPROVAL_TAIL = Pattern.compile(
+            ",?\\s*\\b(if|as long as|provided) (it|they|the proposal|the changes?) (is|are) still (valid|possible)\\b"
+                    + "|,?\\s*\\b(and |then |and then )?(show|display|give) me the (updated|new|resulting|current) (agenda|plan)\\b");
+
+    /** Whether the organizer also asked to see the plan after approving ("then show me the updated agenda"). */
+    public static boolean asksToShowAfterApply(String message) {
+        return message != null && BENIGN_APPROVAL_TAIL.matcher(message.toLowerCase(Locale.ROOT)).results()
+                .anyMatch(r -> r.group().matches(".*\\b(show|display|give)\\b.*"));
+    }
+
     /** Longest message that is still read as a plain approve/reject decision. */
     static final int MAX_DECISION_WORDS = 8;
 
@@ -194,8 +214,9 @@ public class KeywordIntentRouter {
         if (message == null) {
             return false;
         }
-        String t = message.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-        if (t.isEmpty() || words(t) > MAX_DECISION_WORDS || NO.matcher(t).matches() || HEDGE.matcher(t).find()) {
+        String t = BENIGN_APPROVAL_TAIL.matcher(message.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))
+                .replaceAll(" ").trim();
+        if (t.isEmpty() || t.contains("?") || words(t) > MAX_DECISION_WORDS || NO.matcher(t).matches() || HEDGE.matcher(t).find()) {
             return false;
         }
         return YES.matcher(t).matches() || PICK.matcher(t).matches();

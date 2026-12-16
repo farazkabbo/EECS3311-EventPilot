@@ -15,6 +15,12 @@ const FONT = 'Calibri';
 const MONO = 'Consolas';
 const PAGE_W = 12240, MARGIN = 1080, CONTENT_W = PAGE_W - 2 * MARGIN;
 
+// long identifiers (test names, paths) get zero-width break points so they wrap inside table cells
+function breakable(code) {
+  return code.length <= 28 ? code
+    : code.replace(/([a-z0-9])([A-Z])/g, '$1\u200B$2').replace(/([._\/])/g, '$1\u200B');
+}
+
 function inline(text, base = {}) {
   const runs = [];
   const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
@@ -23,7 +29,7 @@ function inline(text, base = {}) {
     if (m.index > last) runs.push(new TextRun({ text: text.slice(last, m.index), ...base }));
     const t = m[0];
     if (t.startsWith('**')) runs.push(new TextRun({ text: t.slice(2, -2), bold: true, ...base }));
-    else runs.push(new TextRun({ text: t.slice(1, -1), font: MONO, size: (base.size || 21) - 2, ...base, bold: base.bold }));
+    else runs.push(new TextRun({ text: breakable(t.slice(1, -1)), font: MONO, size: (base.size || 21) - 2, ...base, bold: base.bold }));
     last = m.index + t.length;
   }
   if (last < text.length) runs.push(new TextRun({ text: text.slice(last), ...base }));

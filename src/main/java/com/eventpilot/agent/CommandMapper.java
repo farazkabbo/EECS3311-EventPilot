@@ -22,7 +22,7 @@ import java.util.Locale;
  *
  * <pre>
  * {"op":"add", "title":..., "type":"session|keynote|break|meal|...", "start":"14:00", "end":"15:00", "room":..., "speaker_id":..., "expected_audience":80}
- * {"op":"move", "item_id":"a3", "start":"14:00", "end":"15:00" (optional, keeps duration), "room": (optional)}
+ * {"op":"move", "item_id":"a3", "start":"14:00", "end":"15:00" (optional, keeps duration), "room": (optional), "expected_audience": (optional)}
  * {"op":"remove", "item_id":"a3"}
  * {"op":"rename", "item_id":"a3", "title":"New title"}
  * {"op":"assign_speaker", "item_id":"a3", "speaker_id":"s1"}
@@ -90,7 +90,9 @@ public class CommandMapper {
             throw new MappingException("Unknown room \"" + room + "\". Rooms: "
                     + event.rooms().stream().map(r -> r.name()).toList());
         }
-        return new MoveSessionCommand(item.id(), item.title(), start, end, room);
+        Integer audience = op.hasNonNull("expected_audience") && op.get("expected_audience").canConvertToInt()
+                ? op.get("expected_audience").asInt() : null;
+        return new MoveSessionCommand(item.id(), item.title(), start, end, room, audience);
     }
 
     private AgendaItem item(JsonNode op, Event event) {
